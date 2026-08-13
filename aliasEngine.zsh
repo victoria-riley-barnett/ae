@@ -6,79 +6,63 @@ ae() {
     echo "  ae                    Show this help"
     echo "  newae <name> <cmd>    Create new alias"
     echo "  rmae <name>           Remove alias"
-    echo "  lsae                  List all aliases"
+    echo "  lsae                  List all aliases + keybind surfaces"
     echo "  fae <pattern>         Search aliases"
     echo "  eae                   Edit Alias Engine"
     echo ""
+    echo "⌨️  Keybind Graph:"
+    echo "  fkb                   Fuzzy search ALL keybinds"
+    echo "  fkb-zellij            Fuzzy search zellij"
+    echo "  fkb-zsh               Fuzzy search zsh"
+    echo "  kbg_what <key>        What does this key do?"
+    echo "  kbg_all               Dump full keybind TSV"
 }
 
-# Alias management engine
-ALIAS_FILE="$HOME/.config/zsh/alias.zsh"
-ALIAS_ENGINE="$HOME/.config/zsh/aliasEngine.zsh"
+ALIAS_FILE="$HOME/.zsh/plugin/alias.zsh"
+ALIAS_ENGINE="$HOME/.zsh/plugin/aliasEngine.zsh"
 
-# Add new alias with smart parsing
 newae() {
     if [ $# -lt 2 ]; then
         echo "Usage: newalias <name> <command>"
-        echo "Example: newalias ll 'ls -la'"
         return 1
     fi
-
-    local name="$1"
-    shift
-    local command="$*"
-
-    # Expand ~ to $HOME
-    command="${command//\~/$HOME}"
-
-    # Remove existing alias
+    local name="$1"; shift
+    local command="${*//\~/$HOME}"
     sed -i '' "/^alias $name=/d" "$ALIAS_FILE" 2>/dev/null
-
-    # Add new alias
-    echo "alias $name='$command'" >> "$ALIAS_FILE"
-
-    # Load it immediately
+    echo "alias $name=\"$command\"" >> "$ALIAS_FILE"
     alias "$name=$command"
-
     echo "✅ Added: $name='$command'"
 }
 
-# Remove alias
 rmae() {
-    if [ $# -ne 1 ]; then
-        echo "Usage: rmalias <name>"
-        return 1
-    fi
-
-    local name="$1"
-
-    # Remove from file
+    local name="${1:?Usage: rmalias <name>}"
     sed -i '' "/^alias $name=/d" "$ALIAS_FILE" 2>/dev/null
-
-    # Remove from current session
     unalias "$name" 2>/dev/null
-
     echo "✅ Removed: $name"
 }
 
-# List all aliases
 lsae() {
     echo "📁 Current aliases:"
     grep "^alias " "$ALIAS_FILE" | sed 's/alias //' | column -t -s "="
 }
 
-# Search aliases
 fae() {
-    if [ $# -eq 0 ]; then
-        echo "Usage: falias <pattern>"
-        return 1
-    fi
-
-    grep -i "alias.*$1" "$ALIAS_FILE" | sed 's/alias //'
+    local pattern="${1:?Usage: falias <pattern>}"
+    grep -i "alias.*$pattern" "$ALIAS_FILE" | sed 's/alias //'
 }
 
-# Edit aliases file
 eae() {
     nvim "$ALIAS_ENGINE"
     source "$ALIAS_ENGINE"
+    type kbg_rebuild &>/dev/null && kbg_rebuild
 }
+
+# ── Load keybind graph ──
+_AE_DIR="${HOME}/projects/aliasEngine"
+if [[ -f "$_AE_DIR/lib/parsers.zsh" ]]; then
+    source "$_AE_DIR/lib/parsers.zsh"
+fi
+if [[ -f "$_AE_DIR/lib/fzf.zsh" ]]; then
+    source "$_AE_DIR/lib/fzf.zsh"
+fi
+unset _AE_DIR
