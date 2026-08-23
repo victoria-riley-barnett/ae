@@ -6,6 +6,27 @@
 # special (arrows/f-keys), plain; alias rows sink to the bottom.
 # Glyphs are control pictures — present in nerd-font patches, readable
 # against the fzf highlight colors.
+# ── keycap chips: each modifier + the key in its own box, joined with +
+# chip = gray box (240) around the glyph; modifiers are color-coded
+# (ctrl orange, alt blue, shift green, super purple, meta gray).
+_kbg_render_chips() {   # $1=mods $2=key → sets _kbg_chips (ANSI)
+    local mods="$1" key="$2" m fg
+    local -a chips
+    for m in "${(@s::)mods}"; do   # (s::) = per-character split, multibyte-safe
+        [[ -n "$m" ]] || continue # empty mods string splits to one empty elem
+        case "$m" in
+            ⌘) fg=141 ;; ⌃) fg=208 ;; ⌥) fg=75 ;; ⇧) fg=114 ;; ◆) fg=245 ;;
+            *) fg=252 ;;
+        esac
+        chips+=("\e[48;5;240m \e[38;5;${fg}m${m}\e[0m ")
+    done
+    if [[ -n "$key" ]]; then
+        chips+=("\e[48;5;240m \e[38;5;252m${key}\e[0m ")
+    fi
+    _kbg_chips="${(j:+:)chips}"
+    _kbg_chips="${_kbg_chips% }"
+}
+
 _kbg_key_label() {
     local tok="$1" mods="" key="" rank=5
     tok="${tok#\"}"; tok="${tok%\"}"   # bindkey -L quotes the keyseq
@@ -31,7 +52,7 @@ _kbg_key_label() {
                 *) key="${part:u}" ;;
             esac
         done
-        _kbg_label="${mods}${key}"; _kbg_rank=$rank
+        _kbg_render_chips "$mods" "$key"; _kbg_rank=$rank
         return 0
     fi
     if [[ "$tok" == \\M-* ]]; then
@@ -55,7 +76,7 @@ _kbg_key_label() {
                     (( mm & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
                     (( mm & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
                     [[ "$kc" =~ ^[0-9]+$ ]] && key="${(#)kc}" || key="$kc"
-                    _kbg_label="${mods}${key}"; _kbg_rank=$rank
+                    _kbg_render_chips "$mods" "$key"; _kbg_rank=$rank
                     return 0
                 fi
                 case "$csi" in
@@ -121,7 +142,7 @@ _kbg_key_label() {
         '^'*) key="⌃${tok#^}"; rank=1 ;;
         *) key="$tok" ;;
     esac
-    _kbg_label="${mods}${key}"; _kbg_rank=$rank
+    _kbg_render_chips "$mods" "$key"; _kbg_rank=$rank
 }
 
 # ── keybinds search data: aliases + ghostty + custom binds only ──
@@ -137,11 +158,11 @@ kbg_keybinds_data() {
             zsh:keybind)
                 _kbg_key_label "$keys"
                 printf 'bind\t%s\t%s (%s)\t%s\n' \
-                    "$_kbg_label" "$action" "$mode" "$_kbg_rank"
+                    "$_kbg_chips" "$action" "$mode" "$_kbg_rank"
                 ;;
             ghostty:*)
                 _kbg_key_label "$keys"
-                printf 'ghostty\t%s\t%s\t%s\n' "$_kbg_label" "$action" "$_kbg_rank"
+                printf 'ghostty\t%s\t%s\t%s\n' "$_kbg_chips" "$action" "$_kbg_rank"
                 ;;
         esac
     done | sort -t$'\t' -k4,4n -k2,2
@@ -160,6 +181,7 @@ keybinds() {
         --with-nth=2,3 \
         --nth=2,3 \
         --no-preview \
+        --ansi \
         --prompt='keybinds> ' \
         "$@"
 }
