@@ -6,9 +6,9 @@
 # special (arrows/f-keys), plain; alias rows sink to the bottom.
 # Glyphs are control pictures — present in nerd-font patches, readable
 # against the fzf highlight colors.
-# ── keycap chips: each modifier + the key in its own box, joined with +
-# chip = gray box (240) around the glyph; modifiers are color-coded
-# (ctrl orange, alt blue, shift green, super purple, meta gray).
+# ── keycap chips: each modifier + the key, colored, joined with +
+# no background boxes (looked bad); just the color-coded glyphs
+# (ctrl orange, alt blue, shift green, super purple, meta gray) + ` + `.
 _kbg_render_chips() {   # $1=mods $2=key → sets _kbg_chips (ANSI)
     local mods="$1" key="$2" m fg esc=$'\e'   # $'\e' is the ESC byte;
                                 # "\e" in double quotes stays literal backslash-e
@@ -19,13 +19,12 @@ _kbg_render_chips() {   # $1=mods $2=key → sets _kbg_chips (ANSI)
             ⌘) fg=141 ;; ⌃) fg=208 ;; ⌥) fg=75 ;; ⇧) fg=114 ;; ◆) fg=245 ;;
             *) fg=252 ;;
         esac
-        chips+=("${esc}[48;5;240m ${esc}[38;5;${fg}m${m}${esc}[0m ")
+        chips+=("${esc}[38;5;${fg}m${m}${esc}[0m")
     done
     if [[ -n "$key" ]]; then
-        chips+=("${esc}[48;5;240m ${esc}[38;5;252m${key}${esc}[0m ")
+        chips+=("${esc}[38;5;252m${key}${esc}[0m")
     fi
-    _kbg_chips="${(j:+:)chips}"
-    _kbg_chips="${_kbg_chips% }"
+    _kbg_chips="${(j: + :)chips}"   # join with " + "
 }
 
 _kbg_key_label() {
