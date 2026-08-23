@@ -104,15 +104,12 @@ _kbg_parse_zsh_aliases() {
             printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "${match[1]}" "$val" ""
         done < "$file"
     done
-    # live layer — dedupes with file rows via the cache's final sort -u
-    alias 2>/dev/null | while IFS= read -r line; do
-        [[ "$line" =~ ^([^=]+)=[\"\']?(.+)[\"\']?$ ]] || continue
-        val="${match[2]}"
-        while [[ "$val" =~ [[:space:]]$ ]]; do
-            val="${val%[[:space:]]}"
-        done
-        val="${val%[\"\']}"
-        printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "${match[1]}" "$val" ""
+    # live layer — raw values from the aliases array; `alias` output
+    # re-quotes (aimd → 'noglob … '\''…'\''), which would dodge dedupe.
+    # sort -u in _kbg_rebuild collapses rows identical to file rows.
+    local name
+    for name in "${(k)aliases[@]}"; do
+        printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "$name" "${aliases[$name]}" ""
     done
 }
 
