@@ -16,7 +16,7 @@ _kbg_render_chips() {   # $1=mods $2=key → sets _kbg_chips (ANSI)
     for m in "${(@s::)mods}"; do   # (s::) = per-character split, multibyte-safe
         [[ -n "$m" ]] || continue # empty mods string splits to one empty elem
         case "$m" in
-            ⌘) fg=141 ;; ⌃) fg=208 ;; ⌥) fg=75 ;; ⇧) fg=114 ;; ◆) fg=245 ;;
+            ⌘) fg=141 ;; ▲) fg=208 ;; ⌥) fg=75 ;; ⇧) fg=114 ;; ◆) fg=245 ;;
             *) fg=252 ;;
         esac
         chips+=("${esc}[38;5;${fg}m${m}${esc}[0m")
@@ -36,7 +36,7 @@ _kbg_key_label() {
         for part in "${(@s:+:)tok}"; do
             case "$part" in
                 super)  mods+="⌘"; rank=0 ;;
-                ctrl|control) mods+="⌃"; (( rank > 1 )) && rank=1 ;;
+                ctrl|control) mods+="▲"; (( rank > 1 )) && rank=1 ;;
                 alt|option)   mods+="⌥"; (( rank > 2 )) && rank=2 ;;
                 shift)  mods+="⇧"; (( rank > 3 )) && rank=3 ;;
                 meta)   mods+="◆"; (( rank > 4 )) && rank=4 ;;
@@ -72,7 +72,7 @@ _kbg_key_label() {
                     kp=("${(@s:;:)num}")
                     kc="${kp[1]}"; mm="${kp[2]:-0}"
                     (( mm & 8 )) && { mods+="⌘"; rank=0 }
-                    (( mm & 4 )) && { mods+="⌃"; (( rank > 1 )) && rank=1 }
+                    (( mm & 4 )) && { mods+="▲"; (( rank > 1 )) && rank=1 }
                     (( mm & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
                     (( mm & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
                     [[ "$kc" =~ ^[0-9]+$ ]] && key="${(#)kc}" || key="$kc"
@@ -102,7 +102,7 @@ _kbg_key_label() {
                         if [[ "$csi" =~ $csi_re ]]; then
                             local mm2="${match[2]}" ch="${match[3]}"
                             (( mm2 & 8 )) && mods+="⌘"
-                            (( mm2 & 4 )) && { mods+="⌃"; (( rank > 1 )) && rank=1 }
+                            (( mm2 & 4 )) && { mods+="▲"; (( rank > 1 )) && rank=1 }
                             (( mm2 & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
                             (( mm2 & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
                             case "$ch" in
@@ -134,12 +134,12 @@ _kbg_key_label() {
             fi
             ;;
         '^?') key="⌫"; rank=1 ;;
-        '^@') key="⌃@"; rank=1 ;;
+        '^@') key="▲@"; rank=1 ;;
         '^I') key="⇥"; rank=1 ;;
         '^M'|'^J') key="⏎"; rank=1 ;;
         '^H') key="⌫"; rank=1 ;;
         ' '*) key="␣" ;;
-        '^'*) key="⌃${tok#^}"; rank=1 ;;
+        '^'*) key="▲${tok#^}"; rank=1 ;;
         *) key="$tok" ;;
     esac
     _kbg_render_chips "$mods" "$key"; _kbg_rank=$rank
