@@ -19,6 +19,8 @@ keybinds() {
     (( $+commands[fzf] )) || { echo >&2 "fzf required"; return 1; }
     kbg_keybinds_data | fzf \
         --height 40% --min-height 20+ --bind=ctrl-z:ignore --reverse \
+        --multi \
+        --header 'KEYBIND SEARCH' \
         --delimiter=$'\t' \
         --with-nth=2,3 \
         --nth=2,3 \
@@ -71,11 +73,17 @@ _kbg_keybinds_widget() {
         local sel
         sel="$(keybinds < /dev/tty)"
         zle redisplay
-        # like Ctrl+R: a picked alias lands in the buffer, ready to run
-        if [[ "$sel" == alias$'\t'* ]]; then
-            local name="${sel#*$'\t'}"
-            name="${name%%$'\t'*}"
-            LBUFFER+="$name"
+        # like Ctrl+R: picked aliases land in the buffer, ready to run.
+        # --multi means sel may be several lines — insert every alias name.
+        if [[ -n "$sel" ]]; then
+            local line name
+            while IFS= read -r line; do
+                [[ "$line" == alias$'\t'* ]] || continue
+                name="${line#*$'\t'}"
+                name="${name%%$'\t'*}"
+                LBUFFER+="$name "
+            done <<< "$sel"
+            LBUFFER="${LBUFFER% }"
         fi
     else
         zle -M "keybinds not found — is aliasEngine sourced?"
