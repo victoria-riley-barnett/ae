@@ -13,8 +13,8 @@ Super simple alias manager, now with full keybind discovery across your interact
 - `eae` — edit engine file
 
 **Keybind graph** (new):
-- `fkb` — fuzzy search aliases + ghostty + custom binds (zellij/function surface stays available via `kbg_what` + `fkb-zellij`)
-- `fkb-zellij` — fuzzy search zellij keybinds only
+- `keybinds` — fuzzy search aliases + ghostty + custom binds (zellij/function surface stays available via `kbg_what` + `keybinds-zellij`)
+- `keybinds-zellij` — fuzzy search zellij keybinds only
 - `kbg_what <key>` — lookup what a key does across all surfaces
 - `kbg_all` — dump full normalized keybind TSV
 
@@ -26,7 +26,7 @@ aliasEngine/
 ├── lib/
 │   ├── parsers.zsh       # TSV parsers: zellij config.kdl, zsh (aliases/functions
 │   │                     #   from alias.zsh + .zshrc, live bindkeys, engine cmds), ghostty
-│   └── fzf.zsh           # fkb / fkb-zsh / fkb-zellij fuzzy search, lsae overview,
+│   └── fzf.zsh           # keybinds / keybinds-zsh / keybinds-zellij fuzzy search, lsae overview,
 │                         #   kbg_what lookup, Ctrl+E zle widget, 1h-TTL cache
 │                         #   (invalidated immediately when any source file changes)
 └── README.md

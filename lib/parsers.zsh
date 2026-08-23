@@ -111,7 +111,7 @@ _kbg_parse_zsh_functions() {
             # allow leading indent — same .zshrc block rationale
             [[ "$line" =~ ^[[:space:]]*([a-zA-Z_][a-zA-Z0-9_-]*)[[:space:]]*\(\) ]] || continue
             local n="${match[1]}"
-            [[ "$n" =~ ^(_kbg.*|kbg_|fzkb|fkb|ae|newae|rmae|lsae|fae|eae)$ ]] && continue
+            [[ "$n" =~ ^(_kbg.*|kbg_|keybinds(-.*)?|ae|newae|rmae|lsae|fae|eae)$ ]] && continue
             printf 'zsh\tfunction\tglobal\t%s\t%s()\t%s\n' "$n" "$n" ""
         done < "$file"
     done
@@ -132,7 +132,7 @@ _kbg_parse_zsh_bindkeys() {
     done
 }
 
-# ── zsh: alias-engine commands (ae/lsae/newae/rmae/fae/eae + fkb family) ──
+# ── zsh: alias-engine commands (ae/lsae/newae/rmae/fae/eae + keybinds family) ──
 _kbg_parse_zsh_aliasengine() {
     local entry name desc
     local -a entries=(
@@ -142,9 +142,9 @@ _kbg_parse_zsh_aliasengine() {
         "lsae|list all aliases + keybind surfaces"
         "fae <pattern>|search aliases"
         "eae|edit the alias engine"
-        "fkb|fuzzy search ALL keybinds"
-        "fkb-zellij|fuzzy search zellij keybinds"
-        "fkb-zsh|fuzzy search zsh keybinds"
+        "keybinds|search aliases + ghostty + custom binds"
+        "keybinds-zellij|fuzzy search zellij keybinds"
+        "keybinds-zsh|fuzzy search zsh keybinds"
         "kbg_what <key>|lookup what a key does"
         "kbg_all|dump full keybind TSV"
         "kbg_rebuild|force rebuild the keybind cache"

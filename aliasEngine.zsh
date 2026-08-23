@@ -11,9 +11,9 @@ ae() {
     echo "  eae                   Edit Alias Engine"
     echo ""
     echo "⌨️  Keybind Graph:"
-    echo "  fkb                   Search aliases + ghostty + custom binds"
-    echo "  fkb-zellij            Fuzzy search zellij"
-    echo "  fkb-zsh               Fuzzy search zsh"
+    echo "  keybinds              Search aliases + ghostty + custom binds"
+    echo "  keybinds-zellij       Fuzzy search zellij"
+    echo "  keybinds-zsh          Fuzzy search zsh"
     echo "  kbg_what <key>        What does this key do?"
     echo "  kbg_all               Dump full keybind TSV"
 }

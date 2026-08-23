@@ -1,10 +1,10 @@
 # ── keybind-graph: fzf interface ──
 # Source after parsers.zsh
 
-# ── fkb search data: aliases + ghostty + custom binds only ──
-# zellij/functions/help stay in the cache (kbg_what, fkb-zellij),
+# ── keybinds search data: aliases + ghostty + custom binds only ──
+# zellij/functions/help stay in the cache (kbg_what, keybinds-zellij),
 # but the main search is scoped to what you actually type or press.
-kbg_fkb_data() {
+kbg_keybinds_data() {
     kbg_all | awk -F'\t' '
         $1=="zsh" && $2=="alias"   { print "alias\t" $4 "\t" $5 }
         $1=="ghostty"               { print "ghostty\t" $4 "\t" $5 }
@@ -12,27 +12,26 @@ kbg_fkb_data() {
     '
 }
 
-# ── fkb: Ctrl+R-style search over aliases + keybinds ──
-# Compact height like the other fzf searches; Enter on an alias
-# (widget path) inserts the name into the buffer.
-fkb() {
+# ── keybinds: Ctrl+R-style search over aliases + keybinds ──
+# Same box as fzf-file-widget: under the cursor, compact, reverse layout.
+# Enter on an alias (widget path) inserts the name into the buffer.
+keybinds() {
     (( $+commands[fzf] )) || { echo >&2 "fzf required"; return 1; }
-    # same box as fzf-file-widget: under the cursor, compact, reverse layout
-    kbg_fkb_data | fzf \
+    kbg_keybinds_data | fzf \
         --height 40% --min-height 20+ --bind=ctrl-z:ignore --reverse \
         --delimiter=$'\t' \
         --with-nth=2,3 \
         --nth=2,3 \
         --no-preview \
-        --prompt='fkb> ' \
+        --prompt='keybinds> ' \
         "$@"
 }
 
-# ── fkb-<surface>: niche lookups against the full graph ──
-fkb-zellij() { kbg_all | grep '^zellij' | fzkb "zellij> "; }
-fkb-zsh()    { kbg_all | grep '^zsh'    | fzkb "zsh> "; }
+# ── keybinds-<surface>: niche lookups against the full graph ──
+keybinds-zellij() { kbg_all | grep '^zellij' | keybinds-fzf "zellij> "; }
+keybinds-zsh()    { kbg_all | grep '^zsh'    | keybinds-fzf "zsh> "; }
 
-fzkb() {
+keybinds-fzf() {
     local prompt="${1:-keybind> }"
     (( $+commands[fzf] )) || { echo >&2 "fzf required"; return 1; }
     fzf --height 40% --min-height 20+ --bind=ctrl-z:ignore --reverse \
@@ -59,18 +58,18 @@ lsae() {
         echo "  $label → ${count:-0} entries"
     done
     echo ""
-    echo "🔍 fkb — fuzzy search all  |  kbg_what <key> — quick lookup"
+    echo "🔍 keybinds — fuzzy search  |  kbg_what <key> — quick lookup"
 }
 
 # ── zle widget: Ctrl+E keybind search (bound in plugin/fzf.zsh) ──
-_kbg_fzf_widget() {
-    if ! type fkb &>/dev/null; then
+_kbg_keybinds_widget() {
+    if ! type keybinds &>/dev/null; then
         source "${HOME}/projects/aliasEngine/aliasEngine.zsh" 2>/dev/null
     fi
-    if type fkb &>/dev/null; then
+    if type keybinds &>/dev/null; then
         zle -I
         local sel
-        sel="$(fkb < /dev/tty)"
+        sel="$(keybinds < /dev/tty)"
         zle redisplay
         # like Ctrl+R: a picked alias lands in the buffer, ready to run
         if [[ "$sel" == alias$'\t'* ]]; then
@@ -79,7 +78,7 @@ _kbg_fzf_widget() {
             LBUFFER+="$name"
         fi
     else
-        zle -M "fkb not found — is aliasEngine sourced?"
+        zle -M "keybinds not found — is aliasEngine sourced?"
     fi
 }
-zle -N _kbg_fzf_widget 2>/dev/null
+zle -N _kbg_keybinds_widget 2>/dev/null
