@@ -11,7 +11,7 @@ ae() {
     echo "  eae                   Edit Alias Engine"
     echo ""
     echo "⌨️  Keybind Graph:"
-    echo "  fkb                   Fuzzy search ALL keybinds"
+    echo "  fkb                   Search aliases + ghostty + custom binds"
     echo "  fkb-zellij            Fuzzy search zellij"
     echo "  fkb-zsh               Fuzzy search zsh"
     echo "  kbg_what <key>        What does this key do?"
@@ -19,7 +19,7 @@ ae() {
 }
 
 ALIAS_FILE="$HOME/.zsh/plugin/alias.zsh"
-ALIAS_ENGINE="$HOME/.zsh/plugin/aliasEngine.zsh"
+ALIAS_ENGINE="$HOME/projects/aliasEngine/aliasEngine.zsh"
 
 newae() {
     if [ $# -lt 2 ]; then

@@ -72,25 +72,56 @@ _kbg_parse_zellij() {
     done < "$config"
 }
 
-# ── zsh: aliases from file + live, functions, bindkeys ──
+# ── zsh config files indexed for aliases + functions ──
+# The live surface lives across these files, not just alias.zsh —
+# keep this list in sync with what ~/.zsh/.zshrc actually sources.
+: "${ALIAS_FILE:=$HOME/.zsh/plugin/alias.zsh}"
+_KBG_ZSH_FILES=(
+    "$ALIAS_FILE"
+    "$HOME/.zsh/.zshrc"
+)
+
+# ── zsh: aliases from files + live, functions, bindkeys ──
 _kbg_parse_zsh_aliases() {
-    [[ -f "$ALIAS_FILE" ]] && while IFS= read -r line; do
-        [[ "$line" =~ ^alias[[:space:]]+([^=]+)=[\"\']?(.+?)[\"\']?$ ]] || continue
-        printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "${match[1]}" "${match[2]%[\"\']}" ""
-    done < "$ALIAS_FILE"
+    local file line val
+    for file in "${_KBG_ZSH_FILES[@]}"; do
+        [[ -f "$file" ]] || continue
+        while IFS= read -r line; do
+            # allow leading indent — .zshrc blocks (if command -v …) are indented.
+            # NOTE: (.+?) is NOT valid in zsh ERE (repetition-operator operand
+            # invalid) — the old lazy form silently matched nothing. Greedy +
+            # explicit strip instead.
+            [[ "$line" =~ ^[[:space:]]*alias[[:space:]]+([^=]+)=[\"\']?(.+)[\"\']?$ ]] || continue
+            val="${match[2]%% #*}"      # drop trailing comment
+            # NOTE: glob `[[:space:]]*` = class + any-string (not Kleene) — loop instead
+            while [[ "$val" =~ [[:space:]]$ ]]; do
+                val="${val%[[:space:]]}" # drop one trailing whitespace char
+            done
+            val="${val%[\"\']}"         # drop one trailing quote
+            printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "${match[1]}" "$val" ""
+        done < "$file"
+    done
 }
 
 _kbg_parse_zsh_functions() {
-    [[ -f "$ALIAS_FILE" ]] && while IFS= read -r line; do
-        [[ "$line" =~ ^([a-zA-Z_][a-zA-Z0-9_-]*)[[:space:]]*\(\) ]] || continue
-        local n="${match[1]}"
-        [[ "$n" =~ ^(_kbg|kbg_|fkb|ae|newae|rmae|lsae|fae|eae)$ ]] && continue
-        printf 'zsh\tfunction\tglobal\t%s\t%s()\t%s\n' "$n" "$n" ""
-    done < "$ALIAS_FILE"
+    local file line
+    for file in "${_KBG_ZSH_FILES[@]}"; do
+        [[ -f "$file" ]] || continue
+        while IFS= read -r line; do
+            # allow leading indent — same .zshrc block rationale
+            [[ "$line" =~ ^[[:space:]]*([a-zA-Z_][a-zA-Z0-9_-]*)[[:space:]]*\(\) ]] || continue
+            local n="${match[1]}"
+            [[ "$n" =~ ^(_kbg.*|kbg_|fzkb|fkb|ae|newae|rmae|lsae|fae|eae)$ ]] && continue
+            printf 'zsh\tfunction\tglobal\t%s\t%s()\t%s\n' "$n" "$n" ""
+        done < "$file"
+    done
 }
 
 _kbg_parse_zsh_bindkeys() {
     bindkey -L 2>/dev/null | while IFS= read -r line; do
+        # -R range binds are zsh defaults (" " to "~" self-insert, …) —
+        # noise for a search UI, and they misparse (keyseq becomes "-R")
+        [[ "$line" =~ ^bindkey[[:space:]]+-R ]] && continue
         local mode="viins" keyseq="" widget=""
         if [[ "$line" =~ bindkey[[:space:]]+-M[[:space:]]+([^[:space:]]+)[[:space:]]+([^[:space:]]+)[[:space:]]+(.+)$ ]]; then
             mode="${match[1]}"; keyseq="${match[2]}"; widget="${match[3]}"
@@ -156,7 +187,22 @@ _KBG_CACHE_TTL=3600  # seconds
 _kbg_cache_valid() {
     [[ -f "$_KBG_CACHE" ]] || return 1
     local age=$(($(date +%s) - $(stat -f %m "$_KBG_CACHE" 2>/dev/null || stat -c %Y "$_KBG_CACHE" 2>/dev/null)))
-    [[ $age -lt $_KBG_CACHE_TTL ]]
+    [[ $age -lt $_KBG_CACHE_TTL ]] || return 1
+    # Stale the moment any source config changes — new aliases/binds
+    # must show up immediately, not after the TTL.
+    local entry cfg_path
+    for entry in "${_KBG_SOURCES[@]}"; do
+        cfg_path="${entry#*|}"; cfg_path="${cfg_path%%|*}"
+        [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
+    done
+    for cfg_path in "${_KBG_ZSH_FILES[@]}"; do
+        [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
+    done
+    # engine changes (parsers) stale the cache too
+    for cfg_path in "$HOME/projects/aliasEngine"/lib/*.zsh "$HOME/projects/aliasEngine/aliasEngine.zsh"; do
+        [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
+    done
+    return 0
 }
 
 _kbg_rebuild() {

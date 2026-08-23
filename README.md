@@ -13,7 +13,7 @@ Super simple alias manager, now with full keybind discovery across your interact
 - `eae` — edit engine file
 
 **Keybind graph** (new):
-- `fkb` — fuzzy search ALL keybinds (zellij + zsh + ghostty)
+- `fkb` — fuzzy search aliases + ghostty + custom binds (zellij/function surface stays available via `kbg_what` + `fkb-zellij`)
 - `fkb-zellij` — fuzzy search zellij keybinds only
 - `kbg_what <key>` — lookup what a key does across all surfaces
 - `kbg_all` — dump full normalized keybind TSV
@@ -22,16 +22,18 @@ Super simple alias manager, now with full keybind discovery across your interact
 
 ```
 aliasEngine/
-├── aliasEngine.zsh       # Core engine (aliases + help)
-├── keybind-graph.zsh     # Unified collector + fzf interface
+├── aliasEngine.zsh       # Entry: alias commands + loads lib/ (sourced from ~/.zsh/plugin/aliasEngine.zsh)
 ├── lib/
-│   └── common.zsh        # Shared vars, _kbg_emit helper
-├── parsers/
-│   ├── zellij.zsh        # Parses ~/.zellij/config.kdl → TSV
-│   ├── zsh.zsh           # Aliases, functions, bindkeys from live session
-│   └── ghostty.zsh       # Parses ~/.ghostty/config → TSV
+│   ├── parsers.zsh       # TSV parsers: zellij config.kdl, zsh (aliases/functions
+│   │                     #   from alias.zsh + .zshrc, live bindkeys, engine cmds), ghostty
+│   └── fzf.zsh           # fkb / fkb-zsh / fkb-zellij fuzzy search, lsae overview,
+│                         #   kbg_what lookup, Ctrl+E zle widget, 1h-TTL cache
+│                         #   (invalidated immediately when any source file changes)
 └── README.md
 ```
+
+`~/.zsh/plugin/aliasEngine.zsh` is a thin loader for the entry; `~/.zsh/plugin/fzf.zsh`
+binds the widgets (`^P`/`^O`/`^E` in viins, `^E` also in vicmd).
 
 ## TSV format
 
