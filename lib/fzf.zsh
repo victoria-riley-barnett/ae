@@ -1,15 +1,150 @@
 # ── keybind-graph: fzf interface ──
 # Source after parsers.zsh
 
+# ── key rendering: zsh/ghostty keyseq → readable label + sort rank ──
+# rank orders the search: super(⌘) first, then ctrl, alt, shift,
+# special (arrows/f-keys), plain; alias rows sink to the bottom.
+# Glyphs are control pictures — present in nerd-font patches, readable
+# against the fzf highlight colors.
+_kbg_key_label() {
+    local tok="$1" mods="" key="" rank=5
+    tok="${tok#\"}"; tok="${tok%\"}"   # bindkey -L quotes the keyseq
+    # ghostty word form: super+t / ctrl+shift+enter
+    if [[ "$tok" == *"+"* && "$tok" != ^* && "$tok" != \\M-* ]]; then
+        local part
+        for part in "${(@s:+:)tok}"; do
+            case "$part" in
+                super)  mods+="⌘"; rank=0 ;;
+                ctrl|control) mods+="⌃"; (( rank > 1 )) && rank=1 ;;
+                alt|option)   mods+="⌥"; (( rank > 2 )) && rank=2 ;;
+                shift)  mods+="⇧"; (( rank > 3 )) && rank=3 ;;
+                meta)   mods+="◆"; (( rank > 4 )) && rank=4 ;;
+                enter)  key="⏎" ;;
+                space)  key="␣" ;;
+                tab)    key="⇥" ;;
+                backspace) key="⌫" ;;
+                delete) key="⌦" ;;
+                up)    key="↑"; rank=6 ;;
+                down)  key="↓"; rank=6 ;;
+                left)  key="←"; rank=6 ;;
+                right) key="→"; rank=6 ;;
+                *) key="${part:u}" ;;
+            esac
+        done
+        _kbg_label="${mods}${key}"; _kbg_rank=$rank
+        return 0
+    fi
+    if [[ "$tok" == \\M-* ]]; then
+        mods="⌥"; rank=2
+        tok="${tok#\\M-}"
+    fi
+    case "$tok" in
+        '^['*)
+            local rest="${tok:2}"   # offset, not ${tok#^[}: `^[` is an invalid
+                                    # glob pattern under extendedglob
+            if [[ "$rest" == '['* ]]; then
+                local csi="${rest:1}"   # drop `[` — same extendedglob rationale
+                # kitty protocol: ^[[<key>;<mods>u
+                if [[ "$csi" == *u ]]; then
+                    local num="${csi%u}" kc mm
+                    local -a kp
+                    kp=("${(@s:;:)num}")
+                    kc="${kp[1]}"; mm="${kp[2]:-0}"
+                    (( mm & 8 )) && { mods+="⌘"; rank=0 }
+                    (( mm & 4 )) && { mods+="⌃"; (( rank > 1 )) && rank=1 }
+                    (( mm & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
+                    (( mm & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
+                    [[ "$kc" =~ ^[0-9]+$ ]] && key="${(#)kc}" || key="$kc"
+                    _kbg_label="${mods}${key}"; _kbg_rank=$rank
+                    return 0
+                fi
+                case "$csi" in
+                    'A') key="↑"; rank=6 ;;  'B') key="↓"; rank=6 ;;
+                    'C') key="→"; rank=6 ;;  'D') key="←"; rank=6 ;;
+                    'H') key="⇱"; rank=6 ;;  'F') key="⇲"; rank=6 ;;
+                    'Z') mods="⇧"; key="⇥"; rank=3 ;;
+                    '1~') key="⇱"; rank=6 ;; '2~') key="Ins"; rank=6 ;;
+                    '3~') key="⌦"; rank=6 ;; '4~') key="⇲"; rank=6 ;;
+                    '5~') key="⇞"; rank=6 ;; '6~') key="⇟"; rank=6 ;;
+                    '7~') key="⇱"; rank=6 ;; '8~') key="⇲"; rank=6 ;;
+                    '11~') key="F1"; rank=6 ;;  '12~') key="F2"; rank=6 ;;
+                    '13~') key="F3"; rank=6 ;;  '14~') key="F4"; rank=6 ;;
+                    '15~') key="F5"; rank=6 ;;  '17~') key="F6"; rank=6 ;;
+                    '18~') key="F7"; rank=6 ;;  '19~') key="F8"; rank=6 ;;
+                    '20~') key="F9"; rank=6 ;;  '21~') key="F10"; rank=6 ;;
+                    '23~') key="F11"; rank=6 ;; '24~') key="F12"; rank=6 ;;
+                    '200~') key="[Paste]"; rank=6 ;;
+                    *)
+                        # ^[[<num>;<mod><letter> — modified arrows etc
+                        # regex in a var: a bare `;` inside [[ =~ ]] breaks the tokenizer
+                        local csi_re='^([0-9]+);([0-9]+)([A-Za-z])$'
+                        if [[ "$csi" =~ $csi_re ]]; then
+                            local mm2="${match[2]}" ch="${match[3]}"
+                            (( mm2 & 8 )) && mods+="⌘"
+                            (( mm2 & 4 )) && { mods+="⌃"; (( rank > 1 )) && rank=1 }
+                            (( mm2 & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
+                            (( mm2 & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
+                            case "$ch" in
+                                A) key="↑"; rank=6 ;; B) key="↓"; rank=6 ;;
+                                C) key="→"; rank=6 ;; D) key="←"; rank=6 ;;
+                                H) key="⇱"; rank=6 ;; F) key="⇲"; rank=6 ;;
+                                *) key="$ch" ;;
+                            esac
+                        else
+                            key="$csi"
+                        fi
+                        ;;
+                esac
+            else
+                # ^[X → alt chord (esc + key); bare ^[ is ESC itself
+                if [[ -z "$rest" ]]; then
+                    key="⎋"
+                elif [[ "$rest" == O[A-F] || "$rest" == O[H] ]]; then
+                    # SS3 encoding of the same arrows/home/end (^[OA == ^[[A)
+                    case "$rest" in
+                        OA) key="↑"; rank=6 ;; OB) key="↓"; rank=6 ;;
+                        OC) key="→"; rank=6 ;; OD) key="←"; rank=6 ;;
+                        OH) key="⇱"; rank=6 ;; OF) key="⇲"; rank=6 ;;
+                    esac
+                else
+                    mods="⌥"; rank=2
+                    key="${rest:u}"
+                fi
+            fi
+            ;;
+        '^?') key="⌫"; rank=1 ;;
+        '^@') key="⌃@"; rank=1 ;;
+        '^I') key="⇥"; rank=1 ;;
+        '^M'|'^J') key="⏎"; rank=1 ;;
+        '^H') key="⌫"; rank=1 ;;
+        ' '*) key="␣" ;;
+        '^'*) key="⌃${tok#^}"; rank=1 ;;
+        *) key="$tok" ;;
+    esac
+    _kbg_label="${mods}${key}"; _kbg_rank=$rank
+}
+
 # ── keybinds search data: aliases + ghostty + custom binds only ──
 # zellij/functions/help stay in the cache (kbg_what, keybinds-zellij),
 # but the main search is scoped to what you actually type or press.
+# Emits 4 cols: TYPE\tLABEL\tACTION\tRANK — fzf shows 2,3; sort uses 4.
 kbg_keybinds_data() {
-    kbg_all | awk -F'\t' '
-        $1=="zsh" && $2=="alias"   { print "alias\t" $4 "\t" $5 }
-        $1=="ghostty"               { print "ghostty\t" $4 "\t" $5 }
-        $1=="zsh" && $2=="keybind"  { print "bind\t" $4 " (" $3 ")\t" $5 }
-    '
+    kbg_all | while IFS=$'\t' read -r src ctx mode keys action desc; do
+        case "$src:$ctx" in
+            zsh:alias)
+                printf 'alias\t%s\t%s\t90\n' "$keys" "$action"
+                ;;
+            zsh:keybind)
+                _kbg_key_label "$keys"
+                printf 'bind\t%s\t%s (%s)\t%s\n' \
+                    "$_kbg_label" "$action" "$mode" "$_kbg_rank"
+                ;;
+            ghostty:*)
+                _kbg_key_label "$keys"
+                printf 'ghostty\t%s\t%s\t%s\n' "$_kbg_label" "$action" "$_kbg_rank"
+                ;;
+        esac
+    done | sort -t$'\t' -k4,4n -k2,2
 }
 
 # ── keybinds: Ctrl+R-style search over aliases + keybinds ──
