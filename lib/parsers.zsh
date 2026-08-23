@@ -82,6 +82,9 @@ _KBG_ZSH_FILES=(
 )
 
 # ── zsh: aliases from files + live, functions, bindkeys ──
+# Live `alias` runs last (after files) so runtime-defined aliases —
+# e.g. zsh's own run-help/which-command autoloads, plugin-set aliases —
+# always make the graph even when no file declares them.
 _kbg_parse_zsh_aliases() {
     local file line val
     for file in "${_KBG_ZSH_FILES[@]}"; do
@@ -100,6 +103,16 @@ _kbg_parse_zsh_aliases() {
             val="${val%[\"\']}"         # drop one trailing quote
             printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "${match[1]}" "$val" ""
         done < "$file"
+    done
+    # live layer — dedupes with file rows via the cache's final sort -u
+    alias 2>/dev/null | while IFS= read -r line; do
+        [[ "$line" =~ ^([^=]+)=[\"\']?(.+)[\"\']?$ ]] || continue
+        val="${match[2]}"
+        while [[ "$val" =~ [[:space:]]$ ]]; do
+            val="${val%[[:space:]]}"
+        done
+        val="${val%[\"\']}"
+        printf 'zsh\talias\tglobal\t%s\t%s\t%s\n' "${match[1]}" "$val" ""
     done
 }
 
@@ -198,8 +211,8 @@ _kbg_cache_valid() {
     for cfg_path in "${_KBG_ZSH_FILES[@]}"; do
         [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
     done
-    # engine changes (parsers) stale the cache too
-    for cfg_path in "$HOME/projects/aliasEngine"/lib/*.zsh "$HOME/projects/aliasEngine/aliasEngine.zsh"; do
+    # engine changes (parsers) stale the cache too — unquoted glob
+    for cfg_path in "$HOME/projects/aliasEngine"/lib/*.zsh(N) "$HOME/projects/aliasEngine/aliasEngine.zsh"; do
         [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
     done
     return 0
@@ -213,7 +226,7 @@ _kbg_rebuild() {
         local cfg_path="${rest%%|*}"
         local parser="${rest#*|}"
         "$parser" "$cfg_path" 2>/dev/null
-    done | sort -t$'\t' -k1,1 -k2,2 -k3,3 > "$_KBG_CACHE"
+    done | sort -u > "$_KBG_CACHE"   # full-line dedupe: file + live layers overlap
 }
 
 # ── Run all parsers (cached) ──
