@@ -7,16 +7,16 @@
 # Glyphs are control pictures — present in nerd-font patches, readable
 # against the fzf highlight colors.
 # ── keycap chips: each modifier + the key, colored, joined with +
-# no background boxes (looked bad); just the color-coded glyphs
-# (ctrl orange, alt blue, shift green, super purple, meta gray) + ` + `.
-_kbg_render_chips() {   # $1=mods $2=key → sets _kbg_chips (ANSI)
+# no background boxes (looked bad); colored glyphs + `ctrl` word, ` + ` join.
+# (ctrl orange, alt blue, shift green, super purple, meta gray)
+_kbg_render_chips() {   # $1=mods (space-separated tokens) $2=key → $_kbg_chips
     local mods="$1" key="$2" m fg esc=$'\e'   # $'\e' is the ESC byte;
                                 # "\e" in double quotes stays literal backslash-e
     local -a chips
-    for m in "${(@s::)mods}"; do   # (s::) = per-character split, multibyte-safe
+    for m in "${(s: :)mods}"; do   # (s: :) = space-split: `ctrl` + glyph tokens
         [[ -n "$m" ]] || continue # empty mods string splits to one empty elem
         case "$m" in
-            ⌘) fg=141 ;; ▲) fg=208 ;; ⌥) fg=75 ;; ⇧) fg=114 ;; ◆) fg=245 ;;
+            ⌘) fg=141 ;; ctrl) fg=208 ;; ⌥) fg=75 ;; ⇧) fg=114 ;; ◆) fg=245 ;;
             *) fg=252 ;;
         esac
         chips+=("${esc}[38;5;${fg}m${m}${esc}[0m")
@@ -35,11 +35,11 @@ _kbg_key_label() {
         local part
         for part in "${(@s:+:)tok}"; do
             case "$part" in
-                super)  mods+="⌘"; rank=0 ;;
-                ctrl|control) mods+="▲"; (( rank > 1 )) && rank=1 ;;
-                alt|option)   mods+="⌥"; (( rank > 2 )) && rank=2 ;;
-                shift)  mods+="⇧"; (( rank > 3 )) && rank=3 ;;
-                meta)   mods+="◆"; (( rank > 4 )) && rank=4 ;;
+                super)  mods+="⌘ "; rank=0 ;;
+                ctrl|control) mods+="ctrl "; (( rank > 1 )) && rank=1 ;;
+                alt|option)   mods+="⌥ "; (( rank > 2 )) && rank=2 ;;
+                shift)  mods+="⇧ "; (( rank > 3 )) && rank=3 ;;
+                meta)   mods+="◆ "; (( rank > 4 )) && rank=4 ;;
                 enter)  key="⏎" ;;
                 space)  key="␣" ;;
                 tab)    key="⇥" ;;
@@ -56,7 +56,7 @@ _kbg_key_label() {
         return 0
     fi
     if [[ "$tok" == \\M-* ]]; then
-        mods="⌥"; rank=2
+        mods="⌥ "; rank=2
         tok="${tok#\\M-}"
     fi
     case "$tok" in
@@ -71,10 +71,10 @@ _kbg_key_label() {
                     local -a kp
                     kp=("${(@s:;:)num}")
                     kc="${kp[1]}"; mm="${kp[2]:-0}"
-                    (( mm & 8 )) && { mods+="⌘"; rank=0 }
-                    (( mm & 4 )) && { mods+="▲"; (( rank > 1 )) && rank=1 }
-                    (( mm & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
-                    (( mm & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
+                    (( mm & 8 )) && { mods+="⌘ "; rank=0 }
+                    (( mm & 4 )) && { mods+="ctrl "; (( rank > 1 )) && rank=1 }
+                    (( mm & 2 )) && { mods+="⌥ "; (( rank > 2 )) && rank=2 }
+                    (( mm & 1 )) && { mods+="⇧ "; (( rank > 3 )) && rank=3 }
                     [[ "$kc" =~ ^[0-9]+$ ]] && key="${(#)kc}" || key="$kc"
                     _kbg_render_chips "$mods" "$key"; _kbg_rank=$rank
                     return 0
@@ -83,7 +83,7 @@ _kbg_key_label() {
                     'A') key="↑"; rank=6 ;;  'B') key="↓"; rank=6 ;;
                     'C') key="→"; rank=6 ;;  'D') key="←"; rank=6 ;;
                     'H') key="⇱"; rank=6 ;;  'F') key="⇲"; rank=6 ;;
-                    'Z') mods="⇧"; key="⇥"; rank=3 ;;
+                    'Z') mods="⇧ "; key="⇥"; rank=3 ;;
                     '1~') key="⇱"; rank=6 ;; '2~') key="Ins"; rank=6 ;;
                     '3~') key="⌦"; rank=6 ;; '4~') key="⇲"; rank=6 ;;
                     '5~') key="⇞"; rank=6 ;; '6~') key="⇟"; rank=6 ;;
@@ -101,10 +101,10 @@ _kbg_key_label() {
                         local csi_re='^([0-9]+);([0-9]+)([A-Za-z])$'
                         if [[ "$csi" =~ $csi_re ]]; then
                             local mm2="${match[2]}" ch="${match[3]}"
-                            (( mm2 & 8 )) && mods+="⌘"
-                            (( mm2 & 4 )) && { mods+="▲"; (( rank > 1 )) && rank=1 }
-                            (( mm2 & 2 )) && { mods+="⌥"; (( rank > 2 )) && rank=2 }
-                            (( mm2 & 1 )) && { mods+="⇧"; (( rank > 3 )) && rank=3 }
+                            (( mm2 & 8 )) && mods+="⌘ "
+                            (( mm2 & 4 )) && { mods+="ctrl "; (( rank > 1 )) && rank=1 }
+                            (( mm2 & 2 )) && { mods+="⌥ "; (( rank > 2 )) && rank=2 }
+                            (( mm2 & 1 )) && { mods+="⇧ "; (( rank > 3 )) && rank=3 }
                             case "$ch" in
                                 A) key="↑"; rank=6 ;; B) key="↓"; rank=6 ;;
                                 C) key="→"; rank=6 ;; D) key="←"; rank=6 ;;
@@ -128,18 +128,18 @@ _kbg_key_label() {
                         OH) key="⇱"; rank=6 ;; OF) key="⇲"; rank=6 ;;
                     esac
                 else
-                    mods="⌥"; rank=2
+                    mods="⌥ "; rank=2
                     key="${rest:u}"
                 fi
             fi
             ;;
         '^?') key="⌫"; rank=1 ;;
-        '^@') key="▲@"; rank=1 ;;
+        '^@') mods="ctrl "; key="@"; rank=1 ;;
         '^I') key="⇥"; rank=1 ;;
         '^M'|'^J') key="⏎"; rank=1 ;;
         '^H') key="⌫"; rank=1 ;;
         ' '*) key="␣" ;;
-        '^'*) key="▲${tok#^}"; rank=1 ;;
+        '^'*) mods="ctrl "; key="${tok#^}"; rank=1 ;;
         *) key="$tok" ;;
     esac
     _kbg_render_chips "$mods" "$key"; _kbg_rank=$rank
