@@ -44,7 +44,7 @@ All parsers emit: `source\tcontext\tmode\tkeys\taction\tdescription`
 ## Installation
 
 ```zsh
-source ~/projects/aliasEngine/aliasEngine.zsh
+source ~/projects/tech/aliasEngine/aliasEngine.zsh
 ```
 
 Or in `.zshrc` — aliasEngine sources keybind-graph automatically if found.

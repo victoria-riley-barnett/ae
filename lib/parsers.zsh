@@ -2,6 +2,10 @@
 # Each function emits TSV: source\tcontext\tmode\tkeys\taction\tdescription
 # Registered in _KBG_SOURCES array at bottom.
 
+# Engine root — set by aliasEngine.zsh; derived from this file's own path when
+# parsers.zsh is sourced standalone. `:h:h` strips lib/<file>.
+: "${_AE_ROOT:=${${(%):-%x}:A:h:h}}"
+
 # ── zellij: parse config.kdl ──
 _kbg_parse_zellij() {
     local config="${1:-$HOME/.zellij/config.kdl}"
@@ -209,7 +213,7 @@ _kbg_cache_valid() {
         [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
     done
     # engine changes (parsers) stale the cache too — unquoted glob
-    for cfg_path in "$HOME/projects/aliasEngine"/lib/*.zsh(N) "$HOME/projects/aliasEngine/aliasEngine.zsh"; do
+    for cfg_path in "$_AE_ROOT"/lib/*.zsh(N) "$_AE_ROOT/aliasEngine.zsh"; do
         [[ -f "$cfg_path" ]] && [[ "$cfg_path" -nt "$_KBG_CACHE" ]] && return 1
     done
     return 0

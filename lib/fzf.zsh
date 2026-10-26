@@ -1,6 +1,9 @@
 # ── keybind-graph: fzf interface ──
 # Source after parsers.zsh
 
+# Engine root — set by aliasEngine.zsh; derived from own path if sourced alone.
+: "${_AE_ROOT:=${${(%):-%x}:A:h:h}}"
+
 # ── key rendering: zsh/ghostty keyseq → readable label + sort rank ──
 # rank orders the search: super(⌘) first, then ctrl, alt, shift,
 # special (arrows/f-keys), plain; alias rows sink to the bottom.
@@ -223,7 +226,7 @@ lsae() {
 # ── zle widget: Ctrl+E keybind search (bound in plugin/fzf.zsh) ──
 _kbg_keybinds_widget() {
     if ! type keybinds &>/dev/null; then
-        source "${HOME}/projects/aliasEngine/aliasEngine.zsh" 2>/dev/null
+        source "${_AE_ROOT}/aliasEngine.zsh" 2>/dev/null
     fi
     if type keybinds &>/dev/null; then
         zle -I

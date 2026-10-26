@@ -19,7 +19,12 @@ ae() {
 }
 
 ALIAS_FILE="$HOME/.zsh/plugin/alias.zsh"
-ALIAS_ENGINE="$HOME/projects/aliasEngine/aliasEngine.zsh"
+
+# Engine root, derived from this file's own location — nothing hardcoded, so
+# moving the checkout can't break it. `(%):-%x` is the currently-executing
+# file even when sourced; `:A` resolves symlinks to an absolute path.
+_AE_ROOT="${${(%):-%x}:A:h}"
+ALIAS_ENGINE="$_AE_ROOT/aliasEngine.zsh"
 
 newae() {
     if [ $# -lt 2 ]; then
@@ -58,11 +63,11 @@ eae() {
 }
 
 # ── Load keybind graph ──
-_AE_DIR="${HOME}/projects/aliasEngine"
-if [[ -f "$_AE_DIR/lib/parsers.zsh" ]]; then
-    source "$_AE_DIR/lib/parsers.zsh"
+# _AE_ROOT stays set on purpose: lib/ resolves its own siblings through it,
+# and the cache check in parsers.zsh watches these files for modification.
+if [[ -f "$_AE_ROOT/lib/parsers.zsh" ]]; then
+    source "$_AE_ROOT/lib/parsers.zsh"
 fi
-if [[ -f "$_AE_DIR/lib/fzf.zsh" ]]; then
-    source "$_AE_DIR/lib/fzf.zsh"
+if [[ -f "$_AE_ROOT/lib/fzf.zsh" ]]; then
+    source "$_AE_ROOT/lib/fzf.zsh"
 fi
-unset _AE_DIR
