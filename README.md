@@ -23,7 +23,7 @@ mkdir -p ~/.config/ae && cp aliases.txt ~/.config/ae/aliases.txt
 ```
 
 Nushell is the only dependency, and only for the tool itself. The generated code
-is plain bash, zsh, fish, or nushell.
+is plain bash, zsh, fish, or nushell. Written against nushell 0.117.
 
 ## The file
 
@@ -79,13 +79,15 @@ Every `ae add`, `ae rm`, and `ae edit` rewrites that file after a check, so a
 `source` is enough to reload. After editing `aliases.txt` by hand, run `ae sync`
 first. Set `$AL_NU_OUT` to move the file.
 
-Reload after an edit:
+Reload:
 
 | Shell | Reload |
 | --- | --- |
 | bash, zsh | `eval "$(ae init)"` |
 | fish | `ae init fish \| source` |
-| nushell | `ae sync`, then `source ~/.cache/ae/aliases.nu` |
+| nushell | `source ~/.cache/ae/aliases.nu` |
+
+For a hand edit in nushell, run `ae sync` before that `source`.
 
 A keybinding gives nushell one keystroke for the source step:
 
@@ -107,17 +109,19 @@ ae find git        search names, docs, and bodies
 ae show gd         one alias, with its rule
 ae add x "rex ls"  append an alias
 ae rm x            remove an alias
-ae edit gd         open the file at that line
+ae edit gd         open the file at that line ($VISUAL, $EDITOR, then vi)
 ae test "gc hi"    show the expansion, run nothing
 ae doc             markdown overview
 ae sync            rewrite the file nushell sources
-ae check           validate every shell's output
-ae init [shell]    print shell code
+ae check           validate every shell's output (--json for records)
+ae init [shell]    print shell code (--list names the shells)
 ae complete bash   completion script
 ae path            the data file
 ```
 
 `$AL_FILE` overrides the data file, so the file can live in a notes vault.
+For completion, `ae complete bash` prints a `complete` line, `ae complete zsh`
+prints a `_ae` file, and `ae complete fish` prints `complete -c` lines.
 
 ## Checking
 

@@ -186,7 +186,7 @@ def ae-check [shell: string, code: string] {
     let shell = (match $shell { "zsh" => "bash", "sh" => "bash", _ => $shell })
     let exe = (which $shell | get -o 0.path | default "")
     if $exe == "" { return { shell: $shell, ok: null, error: "not installed" } }
-    let tmp = ($nu.temp-dir | path join $"ae-check-($shell)-($nu.pid).nu")
+    let tmp = ($nu.temp-dir | path join $"ae-check-($shell)-($nu.pid)")
     $code | save --force $tmp
 
     # An unknown shell never reaches here: callers pass $SHELLS.
@@ -363,11 +363,20 @@ def "main rm" [name: string] {
     let file = (ae-file)
     let rows = (ae-parse | where name == $name)
     if ($rows | is-empty) { error make { msg: $'no alias ($name)' } }
-    let kept = (
-        open --raw $file | lines
-        | where {|l| not (($l | str trim) == ($rows.0.line)) }
-        | str join (char nl)
-    )
+    let target = ($rows.0.line)
+    let lines = (open --raw $file | lines)
+    let at = ($lines | enumerate | where {|x| ($x.item | str trim) == $target } | get 0.index)
+    # Take the doc lines above it too, but stop at a section heading.
+    mut top = $at
+    while $top > 0 {
+        let above = ($lines | get ($top - 1) | str trim)
+        if ($above | str starts-with "#") and not ($above | str starts-with "##") {
+            $top = $top - 1
+        } else {
+            break
+        }
+    }
+    let kept = (($lines | first $top) | append ($lines | skip ($at + 1)) | str join (char nl))
     $"($kept)(char nl)" | save --force $file
     ae-sync | ignore
     print $"removed ($name). In nushell press alt+r, or `source (ae-nu-out)`."
@@ -462,13 +471,13 @@ def "main init" [
 
 def "main complete" [shell?: string] {
     let s = ($shell | default (ae-current-shell))
-    let names = (ae-parse | get name)
-    let words = ($names | str join " ")
+    let subs = [list find show add rm edit test doc sync check init complete path version]
+    let words = (($subs | append (ae-parse | get name)) | str join " ")
     match $s {
-        "bash" => $'complete -W "($words) ae" ae'
-        "zsh" => $"#compdef ae\nae() { _arguments '1:alias:\(($words))' }\ncompdef ae=ae"
-        "fish" => ($names | each {|n| $'complete -c ae -a "($n)"' } | str join "\n")
-        "nu" => ($names | each {|n| { value: $n } } | to nuon)
+        "bash" => $'complete -W "($words)" ae'
+        "zsh" => ("#compdef ae" + (char nl) + "_arguments '1:name:(" + $words + ")'")
+        "fish" => (($subs | append (ae-parse | get name)) | each {|n| $'complete -c ae -a "($n)"' } | str join (char nl))
+        "nu" => (($subs | append (ae-parse | get name)) | each {|n| { value: $n } } | to nuon)
         _ => (error make { msg: $'unknown shell ($s)' })
     }
 }
