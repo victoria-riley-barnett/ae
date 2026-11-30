@@ -11,6 +11,10 @@ This follows the shape mIRC aliases had, and the small
 [AliasEngine](https://github.com/mikoskinen/AliasEngine) reimplementation of
 them: write a line, give it parameters, list what exists, edit it in place.
 
+The first version was a zsh plugin, `alias-engine` (2025-2026): `newae`, `rmae`,
+`lsae`, `fae`, `eae` over an in-memory array. That repo is retired, and this
+rewrite inherits its commits. `git log --oneline` starts there.
+
 ## Install
 
 ```sh
