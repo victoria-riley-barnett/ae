@@ -1,22 +1,24 @@
 #!/usr/bin/env -S nu --no-config-file
 
-# ae — aliases in a text file, installed into bash, zsh, fish, and nushell.
+# ae — aliases interop for bash, zsh, fish, and nushell.
 #
 #   ae                     list aliases
-#   ae init                print shell code for this shell, ready to eval
-#   ae init bash           print shell code for bash (zsh shares it)
-#   ae init nu --out FILE  write checked nushell defs to FILE
-#   ae find PATTERN        search names, docs, bodies
-#   ae show NAME           one alias, with its expansion
+#   ae set                 describe the grouping system, and list the groups
+#   ae set GROUP           list one group
+#   ae init                print shell code for this shell
+#   ae init FILE           write nushell defs to FILE
+#   ae find PATTERN        search names, docs, and bodies
+#   ae info NAME           the full definition of one alias
+#
 #   ae add NAME BODY...    append an alias
 #   ae rm NAME             remove an alias
-#   ae edit [NAME]         open the file, at NAME
-#   ae test "gs -v"        show what a line expands to, run nothing
-#   ae check               validate every shell's output
+#   ae test "gs -v"        preview what a line expands to
+#
+#   ae check [NAME...]     validate every alias, or only the ones named
 #   ae doc                 markdown overview
 #   ae path                print the data file path
 #
-# Data file: $AL_FILE, else ~/.config/ae/aliases.txt
+# Data: $AL_FILE, else ~/.config/ae/aliases.txt
 #
 #   ## group
 #   # doc line for the alias below it
@@ -165,9 +167,10 @@ def ae-to-nu [a: record] {
 }
 
 # The whole file for one shell, checked by that shell before it is used.
-def ae-render [shell: string] {
+# `only` limits the output to a set of rows, for `ae check NAME`.
+def ae-render [shell: string, only?: list] {
     let shell = (match $shell { "zsh" => "bash", "sh" => "bash", _ => $shell })
-    let rows = (ae-parse | where {|r| ae-tagged $r $shell })
+    let rows = (if $only == null { ae-parse } else { $only } | where {|r| ae-tagged $r $shell })
     let head = $'# ae ($VERSION): generated from (ae-file). Do not edit.'
     let code = (
         $rows | each {|r|
@@ -186,7 +189,7 @@ def ae-check [shell: string, code: string] {
     let shell = (match $shell { "zsh" => "bash", "sh" => "bash", _ => $shell })
     let exe = (which $shell | get -o 0.path | default "")
     if $exe == "" { return { shell: $shell, ok: null, error: "not installed" } }
-    let tmp = ($nu.temp-dir | path join $"ae-check-($shell)-($nu.pid)")
+    let tmp = ($nu.temp-dir | path join $"ae-check-($shell)-($nu.pid).nu")
     $code | save --force $tmp
 
     # An unknown shell never reaches here: callers pass $SHELLS.
@@ -217,8 +220,8 @@ def ae-nu-out [] {
     $env.AL_NU_OUT? | default ($nu.home-dir | path join ".cache" "ae" "aliases.nu")
 }
 
-def ae-render-checked [shell: string] {
-    let code = (ae-render $shell)
+def ae-render-checked [shell: string, only?: list] {
+    let code = (ae-render $shell $only)
     let check = (ae-check $shell $code)
     if $check.ok == false {
         error make { msg: $"($check.shell) rejects this file, nothing written:\n($check.error)" }
@@ -226,8 +229,8 @@ def ae-render-checked [shell: string] {
     $code
 }
 
-def ae-write [shell: string, out: path] {
-    let code = (ae-render-checked $shell)
+def ae-write [shell: string, out: path, only?: list] {
+    let code = (ae-render-checked $shell $only)
     let full = ($out | path expand)
     let tmp = ($full + ".new")
     mkdir ($full | path dirname)
@@ -318,7 +321,7 @@ def "main find" [pattern: string --json (-j)] {
     main list $pattern --json=$json
 }
 
-def "main show" [name: string] {
+def "main info" [name: string] {
     let r = (ae-parse | where name == $name | first)
     if ($r | is-empty) { error make { msg: $'no alias ($name)' } }
     let s = (ae-slots $r.body)
@@ -396,6 +399,8 @@ def "main edit" [name?: string] {
         ) + 1
         ^$editor $"($file):($line)"
     }
+    # A hand edit is still an edit: refresh the file nushell sources, then check.
+    ae-sync | ignore
     main check
 }
 
@@ -417,13 +422,17 @@ def "main sync" [] {
     print ("synced " + (ae-nu-out | path expand))
 }
 
-def "main check" [--json (-j)] {
-    let problems = (ae-problems (ae-parse))
+def "main check" [...names: string --json (-j)] {
+    let all = (ae-parse)
+    let missing = ($names | where {|n| $n not-in ($all | get name) })
+    if ($missing | is-not-empty) { error make { msg: $"no alias ($missing | str join ', ')" } }
+    let rows = (if ($names | is-empty) { $all } else { $all | where {|r| $r.name in $names } })
+    let problems = (ae-problems $rows)
     # bash covers zsh, so report one row per real output target.
-    let targets = (["nu" "bash" "fish"])
+    let targets = ["nu" "bash" "fish"]
     let shells = (
         $targets | each {|s|
-            let code = (try { ae-render $s } catch {|e| "error: " + $e.msg })
+            let code = (try { ae-render $s $rows } catch {|e| "error: " + $e.msg })
             if ($code | str starts-with "error: ") {
                 { shell: $s, ok: false, error: $code }
             } else {
@@ -432,13 +441,17 @@ def "main check" [--json (-j)] {
         }
     )
     if $json { { problems: $problems, shells: $shells } } else {
-        print "shells:"
+        let scope = if ($names | is-empty) { "all aliases" } else { $names | str join " " }
+        print ("checking " + $scope + " (" + ($rows | length | into string) + " of " + ($all | length | into string) + ")")
         for r in $shells {
             let state = if $r.ok == null { "skip" } else if $r.ok { "ok" } else { "FAIL" }
             let label = if $r.shell == "bash" { "bash+zsh" } else { $r.shell }
             print $"  ($label | fill -a left -w 9) ($state)  ($r.error | str replace --all (char nl) ' ' | str trim)"
         }
         if ($problems | is-not-empty) { print "aliases:"; $problems }
+        # A checker must fail loudly: scripts read the exit code.
+        let failed = ($shells | where {|r| $r.ok == false } | length) + ($problems | length)
+        if $failed > 0 { exit 1 }
     }
 }
 
@@ -460,18 +473,23 @@ def "main doc" [] {
 }
 
 def "main init" [
-    shell?: string
-    --out (-o): path
+    what?: string      # a shell name, or a FILE to write nushell defs to
     --list
 ] {
     if $list { print ($SHELLS | str join (char nl)); return }
-    let s = ($shell | default (ae-current-shell))
-    ae-emit $s $out
+    # `ae init bash` names a shell; `ae init ~/.cache/ae/aliases.nu` names a file.
+    if ($what != null) and ($what not-in $SHELLS) {
+        let written = (ae-write "nu" $what)
+        print $"wrote ($written) \((ae-render "nu" | lines | length) lines)"
+        return
+    }
+    let s = ($what | default (ae-current-shell))
+    ae-emit $s
 }
 
 def "main complete" [shell?: string] {
     let s = ($shell | default (ae-current-shell))
-    let subs = [list find show add rm edit test doc sync check init complete path version]
+    let subs = [list set find info add rm edit test doc sync check init complete path version]
     let words = (($subs | append (ae-parse | get name)) | str join " ")
     match $s {
         "bash" => $'complete -W "($words)" ae'
@@ -479,5 +497,32 @@ def "main complete" [shell?: string] {
         "fish" => (($subs | append (ae-parse | get name)) | each {|n| $'complete -c ae -a "($n)"' } | str join (char nl))
         "nu" => (($subs | append (ae-parse | get name)) | each {|n| { value: $n } } | to nuon)
         _ => (error make { msg: $'unknown shell ($s)' })
+    }
+}
+
+# The grouping system: `## heading` in the data file, shown with its aliases.
+def "main set" [group?: string] {
+    let rows = (ae-parse)
+    let known = ($rows | get group | uniq)
+    if $group == null {
+        print "Groups come from `## heading` lines in the data file:"
+        print ""
+        print "  ## git"
+        print "  # status, short"
+        print "  gs    git status -sb"
+        print ""
+        print "The heading opens a group, the `#` line documents the alias below it."
+        print "`ae list` and `ae doc` keep the groups in file order."
+        print ""
+        print "groups:"
+        $known | each {|g|
+            let n = ($rows | where group == $g | length)
+            print $"  ($g | if $in == '' { 'ungrouped' } else { $in } | fill -a left -w 12) ($n)"
+        } | ignore
+        null
+    } else if $group in $known {
+        $rows | where group == $group | select name tag doc body
+    } else {
+        error make { msg: $"no group ($group). Have: ($known | str join ', ')" }
     }
 }

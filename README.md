@@ -2,61 +2,137 @@
 
 Aliases in one text file, installed into bash, zsh, fish, and nushell.
 
-`ae` reads a plain text file, renders shell code for the shell you ask for, and
-checks that code with that shell before you source it. The file is the wiki: one
-line per alias, headings, doc lines, and parameters. The command is a single
+`ae` reads a plain text file and renders shell code for the shell you
+ask for. It tests that code with the target shell before you use it.
+The file is the wiki: one line per alias, `##` headings for groups,
+one `#` line for the doc, and `{0}` slots for words. The tool is one
 Nushell script, so there is nothing to build.
 
 This follows the shape mIRC aliases had, and the small
-[AliasEngine](https://github.com/mikoskinen/AliasEngine) reimplementation of
-them: write a line, give it parameters, list what exists, edit it in place.
+[AliasEngine](https://github.com/mikoskinen/AliasEngine)
+reimplementation of them: write a line, give it parameters, list
+what exists, edit it in place.
 
-The first version was a zsh plugin, `alias-engine` (2025-2026): `newae`, `rmae`,
-`lsae`, `fae`, `eae` over an in-memory array. That repo is retired, and this
-rewrite inherits its commits. `git log --oneline` starts there.
+The first version was a zsh plugin, `alias-engine` (2025-2026):
+`newae`, `rmae`, `lsae`, `fae`, `eae` over an in-memory array. This
+rewrite inherits its commits, so `git log --oneline` starts there.
 
-## Install
+## Quickstart
+
+You need nushell, written against 0.117, and nothing else.
+
+### 1. Install
 
 ```sh
 ln -s "$PWD/ae.nu" ~/.local/bin/ae
-mkdir -p ~/.config/ae && cp aliases.txt ~/.config/ae/aliases.txt
+mkdir -p ~/.config/ae
+cp aliases.txt ~/.config/ae/aliases.txt
 ```
 
-Nushell is the only dependency, and only for the tool itself. The generated code
-is plain bash, zsh, fish, or nushell. Written against nushell 0.117.
+Skip the copy if you already have a data file.
 
-## The file
+### 2. Find the data file
+
+The data file holds your aliases. `ae path` prints it:
+
+```
+$ ae path
+/Users/v/.config/ae/aliases.txt
+```
+
+Set `$AL_FILE` to move the file, for example into a notes vault.
+Without it, `ae` reads `$XDG_CONFIG_HOME/ae/aliases.txt`, else
+`~/.config/ae/aliases.txt`.
+
+### 3. Add the first alias
 
 ```sh
-## git
+ae add hello echo hi
+```
 
-# plain git
-g     git
+The command appends one line to the data file. Look at the code
+before you use it:
+
+```
+$ ae test "hello world"
+echo hi world
+```
+
+`ae test` prints the line that would run. It runs nothing.
+
+### 4. Reload per shell
+
+Put one line in the startup file of your shell. Then run that line
+in a shell that is already open.
+
+- bash, in `~/.bashrc`: `eval "$(ae init)"`
+- zsh, in `~/.zshrc`: `eval "$(ae init)"`
+- fish, in `~/.config/fish/config.fish`: `ae init fish | source`
+- nushell, in `config.nu`: `source ~/.cache/ae/aliases.nu`
+
+`ae add` already wrote the nushell file, so `hello` works after the
+next reload. The Shell integration section gives a one-key reload.
+
+## The file format
+
+One line per alias. The name comes first, then the body:
+
+```
+## git
 # status, short
 gs    git status -sb
 # diff one file
 gd    git diff {0}
 # commit with a message
 gc    git commit -m {0-}
-
-## files
-
-# biggest things here, nushell's du
-sz    nu: ^du -sh * | sort -h | tail -20
 ```
 
-- `## group` starts a section, which groups `ae list` and `ae doc`.
-- `# words` documents the alias below it.
+Rules:
+
+- `## words` opens a group. `ae set`, `ae list`, and `ae doc` keep
+  the groups in file order.
+- `# words` documents the alias on the next line. A blank line
+  clears the doc, so end a comment block with a blank line.
 - `name body` installs into every shell.
-- `name nu: body`, `sh:`, or `fish:` installs into one family. `sh:` covers bash
-  and zsh.
-- `{0}`, `{1}` take one word. `{1-}` takes the rest of the line, joined.
-- A body with no slots passes unknown arguments through, like `alias`.
-- A body that starts with `cd` keeps the directory change in nushell too.
+- `name nu: body`, `name sh: body`, or `name fish: body` limits the
+  alias to those shells. `sh:` covers bash and zsh. `bash:` and
+  `zsh:` mean the same as `sh:`.
+- `{0}` and `{1}` take one word each. `{1-}` takes the rest of the
+  line.
+- If the body has no slot, extra words pass to the command, as an
+  alias does.
+- If the body starts with `cd`, nushell keeps the new directory.
+
+## Commands
+
+- `ae` or `ae list` — every alias, with group, tag, doc, and body.
+- `ae list PATTERN` — only the aliases that match. `--json` prints
+  records.
+- `ae set` — the grouping rules, then the group names.
+- `ae set GROUP` — one group.
+- `ae init` — shell code for the shell that `ae` runs in.
+- `ae init SHELL` — shell code for `nu`, `bash`, `zsh`, or `fish`.
+- `ae init FILE` — write nushell defs to FILE, after the check.
+- `ae init --list` — the four shell names.
+- `ae find PATTERN` — search names, docs, and bodies.
+- `ae info NAME` — slots, doc, body, tag, and group of one alias.
+- `ae add NAME BODY...` — append an alias, then check every shell.
+- `ae rm NAME` — remove an alias and its doc line.
+- `ae edit [NAME]` — open the file, or the line of NAME, in
+  `$VISUAL`, else `$EDITOR`, else `vi`. Then sync and run
+  `ae check`.
+- `ae test "LINE"` — the expansion of LINE. Runs nothing.
+- `ae check [NAME...]` — test every alias, or the named ones, in
+  each shell.
+- `ae doc` — markdown overview, by group.
+- `ae sync` — rewrite the file that nushell sources.
+- `ae complete [SHELL]` — completion code for that shell.
+- `ae path` — the data file path.
+- `ae version` — the version string, `0.1.0`.
 
 ## Shell integration
 
-bash and zsh, in `~/.bashrc` or `~/.zshrc`:
+bash, in `~/.bashrc`, and zsh, in `~/.zshrc`:
 
 ```sh
 eval "$(ae init)"
@@ -68,26 +144,17 @@ fish, in `~/.config/fish/config.fish`:
 ae init fish | source
 ```
 
-nushell cannot define commands from a runtime `eval`, so it reads a file. In
-`config.nu`:
+nushell cannot make commands from a runtime `eval`, so it reads a
+file. In `config.nu`:
 
 ```nu
 source ~/.cache/ae/aliases.nu
 ```
 
-Every `ae add`, `ae rm`, and `ae edit` rewrites that file after a check, so a
-`source` is enough to reload. After editing `aliases.txt` by hand, run `ae sync`
-first. Set `$AL_NU_OUT` to move the file.
-
-Reload:
-
-| Shell | Reload |
-| --- | --- |
-| bash, zsh | `eval "$(ae init)"` |
-| fish | `ae init fish \| source` |
-| nushell | `source ~/.cache/ae/aliases.nu` |
-
-For a hand edit in nushell, run `ae sync` before that `source`.
+`ae add`, `ae rm`, and `ae edit` rewrite that file after a check.
+After a hand edit of `aliases.txt`, run `ae sync` first. Set
+`$AL_NU_OUT` to move the file. The default is
+`~/.cache/ae/aliases.nu`.
 
 A keybinding gives nushell one keystroke for the source step:
 
@@ -97,50 +164,49 @@ $env.config.keybindings = ($env.config.keybindings | append {
     modifier: alt
     keycode: char_r
     mode: [emacs vi_insert vi_normal]
-    event: { send: executehostcommand, cmd: "source ~/.cache/ae/aliases.nu" }
+    event: {
+        send: executehostcommand
+        cmd: "source ~/.cache/ae/aliases.nu"
+    }
 })
 ```
 
-## Commands
+## What is checked
 
-```sh
-ae                 list every alias
-ae find git        search names, docs, and bodies
-ae show gd         one alias, with its rule
-ae add x "rex ls"  append an alias
-ae rm x            remove an alias
-ae edit gd         open the file at that line ($VISUAL, $EDITOR, then vi)
-ae test "gc hi"    show the expansion, run nothing
-ae doc             markdown overview
-ae sync            rewrite the file nushell sources
-ae check           validate every shell's output (--json for records)
-ae init [shell]    print shell code (--list names the shells)
-ae complete bash   completion script
-ae path            the data file
-```
+Before `ae` prints or writes code, it runs one command per shell:
 
-`$AL_FILE` overrides the data file, so the file can live in a notes vault.
-For completion, `ae complete bash` prints a `complete` line, `ae complete zsh`
-prints a `_ae` file, and `ae complete fish` prints `complete -c` lines.
+- nushell: `nu --no-config-file -c 'source FILE'`
+- bash: `bash --noprofile --norc -n FILE`
+- fish: `fish -n FILE`
 
-## Checking
+zsh uses the bash check, because both render the same code.
 
-`ae init` renders the file, then runs it through the target shell before
-printing:
+If a check fails, the command exits non-zero and prints the error
+from that shell. `ae init` then prints no code. `ae add` keeps the
+old file.
 
-| Shell | Check | Catches |
-| --- | --- | --- |
-| nushell | `nu -c 'source file'` | syntax, unknown flags, bad builtin names |
-| bash, zsh | `bash -n` | syntax |
-| fish | `fish -n` | syntax |
+`ae check` runs all three checks and prints one row for each shell.
+It also lists problems in the file: a missing slot number, a
+duplicate name, and a tail slot that is not last. It exits 1 when a
+shell fails or when the file has a problem, so a script can test it.
 
-If the check fails, `ae init` exits non-zero and prints the shell's own error, so
-a broken alias never replaces a working file. `ae init nu --out` writes only
-after the check passes.
+These parts are not checked: what the body does at run time, and
+whether the command exists. Nushell catches an unknown flag of its
+own commands, because its parser rejects it. The other shells catch
+syntax only, so a bad flag passes there.
 
 ## Limits
 
-- bash and zsh can only be checked for syntax, because a function body is not
-  parsed until it runs.
-- fish is skipped when `fish` is not installed.
-- nushell needs a file, so it has no `eval` reload.
+- The bash and zsh check reads syntax only. It does not run a body,
+  so a bad flag passes the check.
+- If `fish` is not installed, the fish check is skipped. That shell
+  stays unverified.
+- A `##` heading is the group name, so a heading cannot hold prose.
+- A `#` line documents the alias below it. A comment attaches to the
+  next alias unless a blank line follows it.
+- `ae edit` runs `ae check`, but it does not rewrite the nushell
+  file. Run `ae sync` after it.
+- `ae init FILE` writes nushell defs only, because nushell reads
+  its commands from a file.
+- `ae check` runs the target shell, so a rule that covers only
+  `nu:` costs one nushell start per check.
