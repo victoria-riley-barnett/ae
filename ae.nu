@@ -30,7 +30,37 @@
 # {0}, {1} are words. {1-} takes the rest of the line.
 
 const VERSION = "0.1.0"
-const SHELLS = ["nu" "bash" "zsh" "fish"]
+# One record per shell that ae writes code for.
+#   name    the name on the command line and in a tag
+#   family  shells that share output, so one renderer and one check serve both
+#   mode    defs: the check sources the file; code: the shell parses it
+#   check   argv that validates a file, with the path added last
+# To add a shell, add a record here and a branch in ae-render.
+def ae-targets [] {
+    [
+        { name: "nu", family: "nu", mode: "defs", check: ["nu" "--no-config-file" "-c"] }
+        { name: "bash", family: "bash", mode: "code", check: ["bash" "--noprofile" "--norc" "-n"] }
+        { name: "zsh", family: "bash", mode: "code", check: ["bash" "--noprofile" "--norc" "-n"] }
+        { name: "fish", family: "fish", mode: "code", check: ["fish" "-n"] }
+    ]
+}
+
+# The names ae accepts on the command line and in a tag.
+def ae-shells [] { ae-targets | get name }
+
+def ae-target [shell: string] {
+    let t = (ae-targets | where name == $shell | get -o 0)
+    if ($t | is-empty) {
+        error make { msg: $'unknown shell ($shell). Use one of (ae-shells | str join ", ").' }
+    }
+    $t
+}
+
+# A tag names a shell, a family, or `sh` for the bash family.
+def ae-tag-family [tag: string] {
+    if $tag == "sh" { return "bash" }
+    ae-targets | where name == $tag | get -o 0.family | default $tag
+}
 
 def ae-file [] {
     $env.AL_FILE? | default (
@@ -40,17 +70,20 @@ def ae-file [] {
 }
 
 # A tag decides which shells get an alias. No tag means every shell.
+# Only a known shell name counts as a tag, so a body that opens with a word
+# and a colon stays a body.
 def ae-tag [body: string] {
-    let m = ($body | parse --regex '^(?<tag>nu|sh|bash|zsh|fish):\s*(?<rest>.*)$' | first)
-    if ($m | is-empty) { { tag: "all", body: ($body | str trim) } } else {
-        let tag = (match $m.tag { "bash" => "sh", "zsh" => "sh", _ => $m.tag })
-        { tag: $tag, body: ($m.rest | str trim) }
+    let m = ($body | parse --regex '^(?<tag>[A-Za-z][A-Za-z0-9_-]*):\s*(?<rest>.*)$' | first)
+    let known = (ae-shells | append "sh" | append (ae-targets | get family))
+    if ($m | is-empty) or ($m.tag not-in $known) {
+        { tag: "all", body: ($body | str trim) }
+    } else {
+        { tag: $m.tag, body: ($m.rest | str trim) }
     }
 }
 
 def ae-tagged [a: record, shell: string] {
-    let s = (match $shell { "zsh" => "sh", _ => $shell })
-    $a.tag == "all" or $a.tag == $s
+    $a.tag == "all" or (ae-tag-family $a.tag) == (ae-target $shell).family
 }
 
 # Read the data file into records: name, body, tag, doc, group, line.
@@ -169,7 +202,7 @@ def ae-to-nu [a: record] {
 # The whole file for one shell, checked by that shell before it is used.
 # `only` limits the output to a set of rows, for `ae check NAME`.
 def ae-render [shell: string, only?: list] {
-    let shell = (match $shell { "zsh" => "bash", "sh" => "bash", _ => $shell })
+    let shell = (ae-target $shell).family
     let rows = (if $only == null { ae-parse } else { $only } | where {|r| ae-tagged $r $shell })
     let head = $'# ae ($VERSION): generated from (ae-file). Do not edit.'
     let code = (
@@ -178,7 +211,7 @@ def ae-render [shell: string, only?: list] {
                 "bash" => (ae-to-sh $r)
                 "fish" => (ae-to-fish $r)
                 "nu" => (ae-to-nu $r)
-                _ => (error make { msg: $'unknown shell ($shell). Use one of ($SHELLS | str join ", ").' })
+                _ => (error make { msg: $'no renderer for family ($shell). Add one in ae-render.' })
             }
         }
     )
@@ -186,23 +219,15 @@ def ae-render [shell: string, only?: list] {
 }
 
 def ae-check [shell: string, code: string] {
-    let shell = (match $shell { "zsh" => "bash", "sh" => "bash", _ => $shell })
-    let exe = (which $shell | get -o 0.path | default "")
-    if $exe == "" { return { shell: $shell, ok: null, error: "not installed" } }
-    let tmp = ($nu.temp-dir | path join $"ae-check-($shell)-($nu.pid).nu")
+    let t = (ae-target $shell)
+    let exe = (which $t.check.0 | get -o 0.path | default "")
+    if $exe == "" { return { shell: $t.name, ok: null, error: "not installed" } }
+    let tmp = ($nu.temp-dir | path join $"ae-check-($t.name)-($nu.pid).nu")
     $code | save --force $tmp
-
-    # An unknown shell never reaches here: callers pass $SHELLS.
-    let r = (
-        match $shell {
-            "nu" => (^nu --no-config-file -c $'source "($tmp)"' | complete)
-            "bash" => (^bash --noprofile --norc -n $tmp | complete)
-            "fish" => (^fish -n $tmp | complete)
-            _ => (error make { msg: $'unknown shell ($shell)' })
-        }
-    )
+    let argv = (if $t.mode == "defs" { $t.check | append $'source "($tmp)"' } else { $t.check | append $tmp })
+    let r = (^$argv.0 ...($argv | skip 1) | complete)
     rm --force $tmp
-    { shell: $shell, ok: ($r.exit_code == 0), error: ($r.stderr | str trim) }
+    { shell: $t.name, ok: ($r.exit_code == 0), error: ($r.stderr | str trim) }
 }
 
 # Validate, then print. Never prints code that the target shell rejects.
@@ -351,7 +376,7 @@ def "main add" [
     let before = (if ($file | path exists) { open --raw $file } else { "" })
     mkdir ($file | path dirname)
     $'($before | str trim)(char nl)($name) ($text)(char nl)' | save --force $file
-    for shell in $SHELLS {
+    for shell in (ae-shells) {
         let check = (try { ae-check $shell (ae-render $shell) } catch { { ok: null, error: "render failed" } })
         if $check.ok == false {
             $before | save --force $file
@@ -429,7 +454,8 @@ def "main check" [...names: string --json (-j)] {
     let rows = (if ($names | is-empty) { $all } else { $all | where {|r| $r.name in $names } })
     let problems = (ae-problems $rows)
     # bash covers zsh, so report one row per real output target.
-    let targets = ["nu" "bash" "fish"]
+    # One row per output family: bash covers zsh.
+    let targets = (ae-targets | where {|t| $t.name == $t.family } | get name)
     let shells = (
         $targets | each {|s|
             let code = (try { ae-render $s $rows } catch {|e| "error: " + $e.msg })
@@ -476,9 +502,9 @@ def "main init" [
     what?: string      # a shell name, or a FILE to write nushell defs to
     --list
 ] {
-    if $list { print ($SHELLS | str join (char nl)); return }
+    if $list { print (ae-shells | str join (char nl)); return }
     # `ae init bash` names a shell; `ae init ~/.cache/ae/aliases.nu` names a file.
-    if ($what != null) and ($what not-in $SHELLS) {
+    if ($what != null) and ($what not-in (ae-shells)) {
         let written = (ae-write "nu" $what)
         print $"wrote ($written) \((ae-render "nu" | lines | length) lines)"
         return
@@ -489,15 +515,20 @@ def "main init" [
 
 def "main complete" [shell?: string] {
     let s = ($shell | default (ae-current-shell))
+    let t = (ae-target $s)
     let subs = [list set find info add rm edit test doc sync check init complete path version]
-    let words = (($subs | append (ae-parse | get name)) | str join " ")
-    match $s {
-        "bash" => $'complete -W "($words)" ae'
-        "zsh" => ("#compdef ae" + (char nl) + "_arguments '1:name:(" + $words + ")'")
-        "fish" => (($subs | append (ae-parse | get name)) | each {|n| $'complete -c ae -a "($n)"' } | str join (char nl))
-        "nu" => (($subs | append (ae-parse | get name)) | each {|n| { value: $n } } | to nuon)
-        _ => (error make { msg: $'unknown shell ($s)' })
+    let all = ($subs | append (ae-parse | get name))
+    let words = ($all | str join " ")
+    if $t.family == "nu" {
+        return ($all | each {|n| { value: $n } } | to nuon)
     }
+    if $t.family == "fish" {
+        return ($all | each {|n| $'complete -c ae -a "($n)"' } | str join (char nl))
+    }
+    if $t.name == "zsh" {
+        return ("#compdef ae" + (char nl) + "_arguments '1:name:(" + $words + ")'")
+    }
+    $'complete -W "($words)" ae'
 }
 
 # The grouping system: `## heading` in the data file, shown with its aliases.

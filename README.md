@@ -1,14 +1,15 @@
 # ae
 
-Aliases in one text file, installed into bash, zsh, fish, and nushell.
+Aliases in one text file, installed into bash, zsh, fish, and
+nushell.
 
-`ae` reads a plain text file and renders shell code for the shell you
-ask for. It tests that code with the target shell before you use it.
-The file is the wiki: one line per alias, `##` headings for groups,
-one `#` line for the doc, and `{0}` slots for words. The tool is one
-Nushell script, so there is nothing to build.
+Each line is one alias. `##` starts a group. One `#` line documents
+the alias below it. `{0}` and `{1-}` take words from the command
+line. `ae` runs the target shell on the generated code before it
+prints or writes, so broken code never reaches your shell. The tool
+is one Nushell script, so there is nothing to build.
 
-This follows the shape mIRC aliases had, and the small
+The design follows mIRC aliases, and the small
 [AliasEngine](https://github.com/mikoskinen/AliasEngine)
 reimplementation of them: write a line, give it parameters, list
 what exists, edit it in place.
@@ -194,6 +195,35 @@ These parts are not checked: what the body does at run time, and
 whether the command exists. Nushell catches an unknown flag of its
 own commands, because its parser rejects it. The other shells catch
 syntax only, so a bad flag passes there.
+
+## Extending it
+
+One table holds the shells. `ae-targets` in `ae.nu` lists the four
+records. A record gives the name, the family, the check command,
+and how the check reads a file. Shells in one family share output:
+zsh reads the bash code, so both carry the family `bash`.
+
+To add a shell:
+
+1. Add a record to `ae-targets`.
+2. Add a branch to `ae-render` that turns one row into that
+   shell's code.
+3. Add a branch to `main complete` if that shell completes.
+
+A tag may name any shell in the table, so `elvish: body` works as
+soon as a record exists. An unknown tag is not a tag: the whole
+line stays a body, and `ae check` reports the breakage.
+
+Other tools can read the same file. `ae list --json` prints records
+with name, body, tag, doc, group, and line. `ae init SHELL` prints
+code and writes nothing. `ae path` names the data file.
+
+## Verify
+
+`nu tests/verify.nu` checks the whole tool without touching your
+files. It points `$AL_FILE` and `$AL_NU_OUT` at a temp directory,
+then tests each command and each shell. A shell that is not
+installed prints `SKIP`.
 
 ## Limits
 
