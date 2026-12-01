@@ -118,6 +118,9 @@ Rules:
 - `ae find PATTERN` — search names, docs, and bodies.
 - `ae info NAME` — slots, doc, body, tag, and group of one alias.
 - `ae add NAME BODY...` — append an alias, then check every shell.
+- `ae import --from FILE [shell]` — add aliases that another shell
+  already declares. The tag defaults to `sh`. `--dry` prints what
+  would change. Existing names stay untouched.
 - `ae rm NAME` — remove an alias and its doc line.
 - `ae edit [NAME]` — open the file, or the line of NAME, in
   `$VISUAL`, else `$EDITOR`, else `vi`. Then sync and run
@@ -217,6 +220,24 @@ line stays a body, and `ae check` reports the breakage.
 Other tools can read the same file. `ae list --json` prints records
 with name, body, tag, doc, group, and line. `ae init SHELL` prints
 code and writes nothing. `ae path` names the data file.
+
+A shell's own aliases come across with `ae import`. Dump them first,
+then import the dump:
+
+```sh
+bash -ic 'alias -p' > /tmp/bash-aliases
+zsh -ic 'alias -L' > /tmp/zsh-aliases
+fish -c 'abbr --show' > /tmp/fish-aliases
+nu -c 'scope aliases | to text' > /tmp/nu-aliases
+
+ae import --from /tmp/bash-aliases --dry
+```
+
+The parser takes `alias name='body'`, `alias name = body`, and
+`abbr -a name body`. It drops the outer quotes. A line that does not
+start with `alias` or `abbr` is ignored. Bodies are not translated,
+so import from the shell whose syntax you wrote: the tag defaults to
+`sh`, and `ae import nu --from FILE` tags the bodies `nu`.
 
 ## Verify
 

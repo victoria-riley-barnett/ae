@@ -125,6 +125,16 @@ let checks = [
         want (not (data | any {|l| $l | str starts-with "bad " })) "bad was written anyway"
         has $r.err "breaks nu" "refusal message"
     }]
+    ["import" {||
+        let f = ($env.VTMP | path join "their-aliases")
+        ["alias ii='echo imported'" "alias gs='git status'" "prose that is not an alias"] | str join (char nl) | save --force $f
+        let dry = (out "import" "--from" $f "--dry")
+        has $dry "ii" "dry run"; lacks $dry "prose" "dry run drops prose"
+        let t = (out "import" "--from" $f)
+        has (data | str join (char nl)) "ii sh: echo imported" "data file"
+        has $t "imported 1" "count"
+        want (not (defs | str contains "gs sh")) "imported a name that exists"
+    }]
     ["bash init" {||
         if (on-path "bash") { init-check "bash" "--noprofile" "--norc" } else { {skip: "bash not on PATH"} }
     }]

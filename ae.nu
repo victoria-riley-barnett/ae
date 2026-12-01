@@ -11,6 +11,7 @@
 #   ae info NAME           the full definition of one alias
 #
 #   ae add NAME BODY...    append an alias
+#   ae import --from FILE  add aliases from another shell's listing
 #   ae rm NAME             remove an alias
 #   ae test "gs -v"        preview what a line expands to
 #
@@ -363,6 +364,48 @@ def "main info" [name: string] {
     print $"  shells: ($r.tag), group: ($r.group | if $in == '' { '-' } else { $in })"
 }
 
+# One line of another shell's alias listing, as {name, body}, or null.
+#   alias gs='git status -sb'      bash, zsh
+#   alias gs 'git status -sb'      fish
+#   abbr -a gs 'git status -sb'    fish
+#   alias gs = git status -sb      nushell
+def ae-import-line [line: string] {
+    let raw = ($line | str trim)
+    # Only a declaration is a candidate, so prose and noise never become aliases.
+    if not ($raw =~ '^(alias|abbr)\s') { return null }
+    let t = ($raw
+        | str replace --regex '^abbr\s+(-a|--add)\s+' ''
+        | str replace --regex '^alias\s+' ''
+        | str replace --regex '^abbr\s+' ''
+    )
+    if ($t | is-empty) { return null }
+    let at = ($t | str index-of "=")
+    let split = (if $at >= 0 {
+        { name: ($t | str substring 0..<$at), body: ($t | str substring ($at + 1)..) }
+    } else {
+        let sp = ($t | str index-of " ")
+        if $sp < 0 { return null }
+        { name: ($t | str substring 0..<$sp), body: ($t | str substring ($sp + 1)..) }
+    })
+    let name = ($split.name | str trim)
+    let body = (ae-unquote ($split.body | str trim))
+    if ($name | is-empty) or ($body | is-empty) { return null }
+    if ($name !~ '^[A-Za-z_][A-Za-z0-9_.-]*$') { return null }
+    { name: $name, body: $body }
+}
+
+# Take one pair of quotes off a body.
+def ae-unquote [s: string] {
+    let n = ($s | str length)
+    if $n < 2 { return $s }
+    let first = ($s | str substring 0..<1)
+    let last = ($s | str substring ($n - 1)..<$n)
+    if ($first == $last) and ($first in ["'" '"']) {
+        return ($s | str substring 1..<($n - 1))
+    }
+    $s
+}
+
 def "main add" [
     name: string
     ...body: string
@@ -385,6 +428,38 @@ def "main add" [
     }
     ae-sync | ignore
     print $"added ($name). In nushell press alt+r, or `source (ae-nu-out)`."
+}
+
+def "main import" [
+    shell?: string      # tag for the new aliases: sh (default), fish, or nu
+    --from (-f): path   # a listing such as `bash -ic 'alias -p' > f`
+    --dry               # print what would be added
+] {
+    if $from == null { error make { msg: "usage: ae import --from FILE [sh|fish|nu]" } }
+    if not ($from | path exists) { error make { msg: $"no file ($from | path expand)" } }
+    let tag = ($shell | default "sh")
+    if $tag not-in (ae-targets | get family | append (ae-shells) | append "sh" | uniq) {
+        error make { msg: $"unknown tag ($tag). Use one of (ae-shells | str join ', ')." }
+    }
+    let rows = (open --raw $from | lines | each {|l| ae-import-line $l } | where {|r| $r != null })
+    let have = (ae-parse | get name)
+    let fresh = ($rows | where {|r| $r.name not-in $have } | uniq-by name)
+    if $dry { return ($fresh | each {|r| { name: $r.name, tag: $tag, body: $r.body } }) }
+    if ($fresh | is-empty) { print "nothing to import"; return }
+    let file = (ae-file)
+    let before = (open --raw $file)
+    let text = ($fresh | each {|r| $"($r.name) ($tag): ($r.body)" } | str join (char nl))
+    $"($before | str trim)(char nl)($text)(char nl)" | save --force $file
+    for s in (ae-shells) {
+        let check = (try { ae-check $s (ae-render $s) } catch { { ok: null, error: "render failed" } })
+        if $check.ok == false {
+            $before | save --force $file
+            error make { msg: $"import breaks ($s), so nothing was saved:\n($check.error)" }
+        }
+    }
+    ae-sync | ignore
+    let skipped = (($rows | length) - ($fresh | length))
+    print $"imported ($fresh | length), skipped ($skipped) already present or unusable. In nushell press alt+r."
 }
 
 def "main rm" [name: string] {
@@ -516,7 +591,7 @@ def "main init" [
 def "main complete" [shell?: string] {
     let s = ($shell | default (ae-current-shell))
     let t = (ae-target $s)
-    let subs = [list set find info add rm edit test doc sync check init complete path version]
+    let subs = [list set find info add import rm edit test doc sync check init complete path version]
     let all = ($subs | append (ae-parse | get name))
     let words = ($all | str join " ")
     if $t.family == "nu" {
