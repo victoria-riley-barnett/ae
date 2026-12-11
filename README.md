@@ -1,6 +1,6 @@
 # ae
 
-aliases interop for bash, zsh, fish, and nushell.
+alias interop for bash, zsh, fish, and nushell.
 
 ```
 ae                     list aliases
