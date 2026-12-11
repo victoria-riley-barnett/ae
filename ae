@@ -89,8 +89,10 @@ function nu_def(name, body,   sig, i, flags, f) {
     if (M < 0 || TAIL) flags = flags "--wrapped "
     f = fill(body)
     if (M < 0) {
-        if (body ~ /\|/) printf "def %s%s [...args: string] { %s }\n", flags, name, f
-        else printf "def %s%s [...args: string] { %s ...$args }\n", flags, name, f
+        # No placeholders: the body is the whole command. Spreading an empty
+        # rest into a nu builtin reads as an empty path (ls ...[] is nothing),
+        # so extra args are dropped rather than appended.
+        printf "def %s%s [...args: string] { %s }\n", flags, name, f
         return
     }
     sig = ""
@@ -264,7 +266,7 @@ hook_line() { # $1 shell
             printf 'test -r "%s"; and source "%s"; and function _ae_src --on-event fish_prompt; source "%s"; end' "$b" "$b" "$b"
             ;;
         nu)
-            printf "source '%s'; def --env ae [...rest: string] { let c = (\$rest | get -o 0 | default ''); if \$c in [add rm edit build install info help] { ^ae ...\$rest } else { let r = (^ae --json ...\$rest | from json); if (\$r | is-empty) and (\$c != '') { ^ae ...\$rest } else { \$r } } }" "$(out_of nu)"
+            printf "source '%s'; def --env --wrapped ae [...rest: string] { let c = (\$rest | get -o 0 | default ''); if \$c in [add rm edit build install info help] { ^ae ...\$rest } else { let r = (^ae --json ...\$rest | from json); if (\$r | is-empty) and (\$c != '') { ^ae ...\$rest } else { \$r } } }" "$(out_of nu)"
             ;;
     esac
 }

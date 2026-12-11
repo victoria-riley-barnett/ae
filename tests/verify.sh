@@ -78,7 +78,7 @@ lacks "fish drops nu tag" "du -sh" "$fish_out"
 
 nu_out=$(cat "$tmp/aliases.nu")
 want "nu env flag" 'def --env c [w0: string] { cd $w0 }' "$nu_out"
-want "nu plain" 'def --wrapped g [...args: string] { git ...$args }' "$nu_out"
+want "nu plain" 'def --wrapped g [...args: string] { git }' "$nu_out"
 lacks "nu drops sh tag" "tail -n 40" "$nu_out"
 
 if command -v bash >/dev/null 2>&1; then
@@ -125,6 +125,29 @@ want "install is idempotent" "kept    $HOME/.bashrc" "$out"
 
 run install -n --shells nu
 want "dry nu line makes a table" "from json" "$out"
+want "nu ae accepts flags" "def --env --wrapped ae" "$out"
+
+if command -v nu >/dev/null 2>&1; then
+    hook="$tmp/nu-hook.nu"
+    "$ae" install -n --shells nu | grep 'def --env' >"$hook"
+    run add lsa ls -a
+    want "nu add takes a flag body" "added lsa" "$out"
+    nu_out=$(nu --no-config-file -c "source '$hook'; ae add tz tail -n 20" 2>&1)
+    want "nu add through the wrapper" "added tz" "$nu_out"
+    nu_out=$(nu --no-config-file -c "source '$hook'; ae tz" 2>&1)
+    case $nu_out in
+        *"unknown flag"*|*"doesn't have flag"*) bad "nu wrapper passes flags" ;;
+        *) ok "nu wrapper passes flags" ;;
+    esac
+    nu_out=$(nu --no-config-file -c "source '$hook'; cd '$tmp'; print ((lsa | length) > 0)" 2>&1)
+    want "nu alias with no args still finds files" "true" "$nu_out"
+    nu_out=$(nu --no-config-file -c "source '$hook'; ae l | get name | to nuon" 2>&1)
+    want "nu ae still lists as a table" "lsa" "$nu_out"
+    case $nu_out in
+        *"byte stream"*) bad "nu ae lists records, not bytes" ;;
+        *) ok "nu ae lists records, not bytes" ;;
+    esac
+fi
 
 printf '\n%d failed\n' "$fails"
 [ "$fails" = 0 ]
