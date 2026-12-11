@@ -685,8 +685,8 @@ let checks = [
         has $t "if true { ls }" "body kept its brace"
     }]
     ["same doc on two aliases" {||
-        # Adjacent rows with the same doc line keep one line each, so a JSON
-        # round trip returns the same docs.
+        # Each row keeps its own doc line, so the JSON round trip returns the same
+        # docs.
         let dir = ($env.VTMP | path join "docs")
         mkdir $dir
         let src = ($dir | path join "src.txt")

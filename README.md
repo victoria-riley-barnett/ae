@@ -7,12 +7,11 @@ Each shell checks its own build.
 curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/install.sh | sh
 ```
 
-Then run `ae`. The tool explains itself: `ae help` lists the commands, the
-store, and the builds; `ae help COMMAND` shows the flags of one command; the
-store carries its own groups and doc lines, and `ae doc` prints them.
+Run `ae`. `ae help` lists the commands; `ae help COMMAND` shows the flags of
+one. Groups and doc lines live in the store; `ae doc` prints them.
 
 Requires nushell.
 
-Tests: `nu tests/verify.nu`. They read `tests/fixtures/aliases.txt` and write
-only to a temporary directory. The store lives outside the repo; `ae path`
-prints it.
+Tests: `nu tests/verify.nu`. It reads `tests/fixtures/aliases.txt` and writes
+only to a temporary directory. Your store stays outside the repo; `ae path`
+prints its location.

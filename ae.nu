@@ -396,7 +396,7 @@ def ae-problems [rows: list] {
 
 def main [...args: string] {
     let words = ($args | where {|w| $w != "" })
-    # An empty store is a first run: the tool explains itself instead.
+    # An empty store is a first run: show help, not a table.
     if not ((ae-file | path exists) and ((ae-parse | is-not-empty))) {
         main help
         return
@@ -415,7 +415,7 @@ def main [...args: string] {
 }
 
 # Every subcommand in one table. `ae help`, the completions, and the tests
-# read it, so the tool documents itself and cannot drift.
+# read it, so the list cannot drift.
 #   group  core: one row with its usage; shells, store: a name only
 def ae-commands [] {
     [
@@ -476,8 +476,8 @@ def "main version" [] { $VERSION }
 
 def "main path" [] { ae-file | path expand }
 
-# A pattern is a regex when it compiles, and plain text when it does not, so a
-# stray bracket still searches instead of stopping with a parser error.
+# A pattern that does not compile as a regex matches plain text, so a stray
+# bracket still searches.
 def ae-matcher [pattern: string] {
     let ok = (try { ("" =~ $pattern); true } catch { false })
     if $ok { {|s| $s =~ $pattern } } else { {|s| $s | str contains $pattern } }
@@ -516,7 +516,7 @@ def ae-record-lines [rows: list] {
     $lines
 }
 
-# The store text with lines appended: one newline between, none at the front.
+# Append lines to the store: one newline between, none at the front.
 def ae-append [before: string, text: string] {
     let b = ($before | str trim)
     let t = ($text | str trim)
@@ -977,7 +977,7 @@ def ae-tilde [p: path] {
     $p | str replace $'($nu.home-dir | path expand)/' "~/"
 }
 
-# One shell: build present, build fresh, build accepted, then the marker line.
+# One shell: build, freshness, syntax, then the hook line.
 def ae-doctor-shell [hook: record, store: path] {
     let build = (ae-build-path (ae-tag-family $hook.shell))
     if (which $hook.shell | is-empty) {
@@ -1001,7 +1001,7 @@ def ae-doctor-shell [hook: record, store: path] {
     { shell: $hook.shell, rc: $hook.rc, state: (if $note == "" { "ok" } else { "fail" }), note: $note }
 }
 
-# Is this machine wired up? Reports only, writes nothing.
+# Report the install: store, builds, hook lines. Writes nothing.
 def "main doctor" [] {
     let store = (ae-file | path expand)
     let shells = (ae-hooks "source" | each {|h| ae-doctor-shell $h $store })
