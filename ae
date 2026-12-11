@@ -1,17 +1,503 @@
 #!/bin/sh
-# ae — the entry point. It keeps ae's own help, then runs the nushell body.
-self=$0
-while [ -h "$self" ]; do
-    target=$(readlink "$self")
-    case $target in
-        /*) self=$target ;;
-        *) self=$(dirname "$self")/$target ;;
+# ae — aliases for bash, zsh, fish, and nushell, from one text file.
+#
+# Store: $AL_FILE, else ${XDG_CONFIG_HOME:-~/.config}/ae/aliases.txt.
+# Builds sit beside it: aliases.bash (bash and zsh), aliases.fish, aliases.nu.
+#
+#   ## group
+#   # doc line for the alias below
+#   name body         every shell
+#   name nu: body     one shell: sh, bash, zsh, fish, or nu
+#
+# {0}, {1} are words. {1-} takes the rest of the line.
+set -eu
+
+VERSION=0.2.0
+
+say() { printf 'ae: %s\n' "$*"; }
+err() { printf 'ae: %s\n' "$*" >&2; }
+die() { err "$*"; exit 2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+store() {
+    if [ -n "${AL_FILE:-}" ]; then printf '%s' "$AL_FILE"
+    else printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/ae/aliases.txt"
+    fi
+}
+sdir() { dirname "$(store)"; }
+out_of() { printf '%s/aliases.%s' "$(sdir)" "$1"; }
+
+# One parser: list the rows, or render one shell.
+engine() { # $1 mode, $2 target family, $3 pattern
+    if [ ! -f "$(store)" ]; then return 0; fi
+    awk -v mode="$1" -v target="$2" -v pat="${3:-}" -f /dev/fd/3 "$(store)" 3<<'AWK'
+function has_slot(b) { return b ~ /\{[0-9]+-?\}/ }
+
+# JSON needs backslash and quote escapes. Nothing else appears in a store.
+function esc(s,   i, c, out) {
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\\" || c == "\"") out = out "\\" c
+        else if (c == "\t") out = out "\\t"
+        else out = out c
+    }
+    return out
+}
+
+# Every {N} and {N-} in a body. Sets M to the highest N and TAIL when one takes
+# the rest of the line.
+function scan(b,   i, k, s, num) {
+    M = -1; TAIL = 0; i = 1
+    while ((k = index(substr(b, i), "{")) > 0) {
+        s = substr(b, i + k - 1)
+        if (match(s, /^\{[0-9]+-?\}/)) {
+            num = substr(s, 2, RLENGTH - 2)
+            if (num ~ /-$/) { TAIL = 1; sub(/-$/, "", num) }
+            if (num + 0 > M) M = num + 0
+        }
+        i += k
+    }
+}
+
+# A word placeholder for one slot, in the target shell.
+function slot(n, dash) {
+    if (target == "bash")
+        return dash ? (n == 0 ? "\"$*\"" : "\"${*:" (n + 1) "}\"") : "\"$" (n + 1) "\""
+    if (target == "fish")
+        return dash ? (n == 0 ? "$argv" : "$argv[" (n + 2) "..-1]") : "$argv[" (n + 1) "]"
+    return dash ? "(w" n " | str join ' ')" : "$w" n
+}
+
+function fill(b,   out, i, k, s, num, dash) {
+    out = ""; i = 1
+    while ((k = index(substr(b, i), "{")) > 0) {
+        out = out substr(b, i, k - 1)
+        s = substr(b, i + k - 1)
+        if (match(s, /^\{[0-9]+-?\}/)) {
+            num = substr(s, 2, RLENGTH - 2)
+            dash = (num ~ /-$/)
+            if (dash) sub(/-$/, "", num)
+            out = out slot(num + 0, dash)
+            i = i + k - 1 + RLENGTH
+        } else {
+            out = out "{"
+            i = i + k
+        }
+    }
+    return out substr(b, i)
+}
+
+function nu_def(name, body,   sig, i, flags, f) {
+    scan(body)
+    flags = ""
+    if (body ~ /^cd /) flags = "--env "
+    if (M < 0 || TAIL) flags = flags "--wrapped "
+    f = fill(body)
+    if (M < 0) {
+        if (body ~ /\|/) printf "def %s%s [...args: string] { %s }\n", flags, name, f
+        else printf "def %s%s [...args: string] { %s ...$args }\n", flags, name, f
+        return
+    }
+    sig = ""
+    for (i = 0; i <= M; i++)
+        sig = sig (i > 0 ? " " : "") ((TAIL && i == M) ? "...w" : "w") i ": string"
+    printf "def %s%s [%s] { %s }\n", flags, name, sig, f
+}
+
+BEGIN {
+    fam["sh"] = "bash"; fam["bash"] = "bash"; fam["zsh"] = "bash"
+    fam["fish"] = "fish"; fam["nu"] = "nu"
+    count = 0
+    group = ""
+    doc = ""
+}
+
+{
+    line = $0
+    sub(/^[ \t]+/, "", line)
+    sub(/[ \t]+$/, "", line)
+    if (line == "") { doc = ""; next }
+    if (line ~ /^#/) {
+        t = line
+        gsub(/^#+[ \t]*/, "", t)
+        sub(/[ \t]+$/, "", t)
+        if (line ~ /^##/) { group = t; doc = "" } else { doc = t }
+        next
+    }
+    if (line !~ /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]/) next
+    name = line
+    sub(/[ \t].*$/, "", name)
+    body = line
+    sub(/^[^ \t]+[ \t]+/, "", body)
+    sub(/[ \t]+$/, "", body)
+    tag = "all"
+    if (body ~ /^[A-Za-z][A-Za-z0-9_-]*:/) {
+        t = body
+        sub(/:.*$/, "", t)
+        if (t in fam) {
+            tag = t
+            sub(/^[^:]*:[ \t]*/, "", body)
+            sub(/[ \t]+$/, "", body)
+        }
+    }
+    count++
+    NAME[count] = name
+    BODY[count] = body
+    TAG[count] = tag
+    GROUP[count] = group
+    DOC[count] = doc
+    doc = ""
+}
+
+END {
+    if (mode == "list" || mode == "json") {
+        if (mode == "json") printf "["
+        sep = ""
+        last = "\001"
+        shown = 0
+        for (k = 1; k <= count; k++) {
+            if (pat != "" && index(tolower(NAME[k]), tolower(pat)) == 0 &&
+                index(tolower(DOC[k]), tolower(pat)) == 0 &&
+                index(tolower(BODY[k]), tolower(pat)) == 0) continue
+            if (mode == "json") {
+                printf "%s{\"group\":\"%s\",\"name\":\"%s\",\"tag\":\"%s\",\"doc\":\"%s\",\"body\":\"%s\"}", \
+                    sep, esc(GROUP[k]), esc(NAME[k]), esc(TAG[k]), esc(DOC[k]), esc(BODY[k])
+                sep = ","
+                continue
+            }
+            if (GROUP[k] != last) {
+                if (shown) print ""
+                if (GROUP[k] != "") print GROUP[k]
+                last = GROUP[k]
+            }
+            if (DOC[k] != "") print "  # " DOC[k]
+            printf "  %-10s %s%s\n", NAME[k], (TAG[k] == "all" ? "" : TAG[k] ": "), BODY[k]
+            shown = 1
+        }
+        if (mode == "json") print "]"
+        exit
+    }
+    for (k = 1; k <= count; k++) {
+        if (TAG[k] != "all" && fam[TAG[k]] != fam[target]) continue
+        if (target == "nu") {
+            nu_def(NAME[k], BODY[k])
+        } else if (target == "fish") {
+            b = BODY[k]
+            sub(/[ \t]*;+[ \t]*$/, "", b)
+            if (!has_slot(b)) b = (b == "" ? "" : b " ") "$argv"
+            printf "function %s\n    %s\nend\n", NAME[k], fill(b)
+        } else {
+            b = BODY[k]
+            sub(/[ \t]*;+[ \t]*$/, "", b)
+            if (!has_slot(b)) b = (b == "" ? "" : b " ") "\"$@\""
+            printf "%s() { %s; }\n", NAME[k], fill(b)
+        }
+    }
+}
+AWK
+}
+
+render() { # $1 family -> stdout
+    printf '# ae %s: generated from %s. Do not edit.\n\n' "$VERSION" "$(store)"
+    engine render "$1" ""
+}
+
+# A shell that is absent cannot reject the build.
+check() { # $1 family, $2 file
+    case $1 in
+        bash) if have bash; then bash --noprofile --norc -n "$2" >/dev/null; fi ;;
+        fish) if have fish; then fish -n "$2" >/dev/null; fi ;;
+        nu) if have nu; then nu --no-config-file -c "source \"$2\"" >/dev/null; fi ;;
     esac
-done
-dir=$(cd "$(dirname "$self")" && pwd)
+}
 
-case ${1-} in
-    -h|--help) shift; set -- help "$@" ;;
+family_of() {
+    case $1 in
+        sh|bash|zsh) printf 'bash' ;;
+        fish|nu) printf '%s' "$1" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+# Every family checks before any family writes. A rejected body leaves all
+# builds as they were.
+build_all() { # $@ families, empty for all
+    if [ $# -eq 0 ]; then set -- bash fish nu; fi
+    fams=""
+    seen=" "
+    for f in "$@"; do
+        f=$(family_of "$f")
+        case $seen in *" $f "*) continue ;; esac
+        seen="$seen$f "
+        case $f in
+            bash|fish|nu) fams="$fams $f" ;;
+            *) err "unknown shell $f. Use bash, zsh, fish, or nu."; return 2 ;;
+        esac
+    done
+    for f in $fams; do
+        out=$(out_of "$f")
+        mkdir -p "$(sdir)"
+        render "$f" >"$out.new.$$"
+        if ! check "$f" "$out.new.$$"; then
+            err "$f rejects the build. Nothing written."
+            for g in $fams; do rm -f "$(out_of "$g").new.$$"; done
+            return 1
+        fi
+    done
+    for f in $fams; do
+        out=$(out_of "$f")
+        if [ -f "$out" ] && cmp -s "$out.new.$$" "$out"; then
+            rm -f "$out.new.$$"
+            printf 'same  %s\n' "$out"
+        else
+            mv -f "$out.new.$$" "$out"
+            printf 'wrote %s\n' "$out"
+        fi
+    done
+}
+
+hook_line() { # $1 shell
+    case $1 in
+        bash)
+            b=$(out_of bash)
+            printf '[ -r "%s" ] && . "%s"; PROMPT_COMMAND='"'"'. "%s"'"'"'"${PROMPT_COMMAND:+;$PROMPT_COMMAND}"' "$b" "$b" "$b"
+            ;;
+        zsh)
+            b=$(out_of bash)
+            printf '[ -r "%s" ] && . "%s"; autoload -Uz add-zsh-hook; _ae_src() { . "%s" }; add-zsh-hook precmd _ae_src' "$b" "$b" "$b"
+            ;;
+        fish)
+            b=$(out_of fish)
+            printf 'test -r "%s"; and source "%s"; and function _ae_src --on-event fish_prompt; source "%s"; end' "$b" "$b" "$b"
+            ;;
+        nu)
+            printf "source '%s'; def --env ae [...rest: string] { let c = (\$rest | get -o 0 | default ''); if \$c in [add rm edit build init install path version help] { ^ae ...\$rest } else { ^ae --json ...\$rest | from json } }" "$(out_of nu)"
+            ;;
+    esac
+}
+
+rc_of() { # $1 shell
+    case $1 in
+        bash) printf '%s/.bashrc' "$HOME" ;;
+        zsh) printf '%s/.zshrc' "${ZDOTDIR:-$HOME}" ;;
+        fish) printf '%s/fish/config.fish' "${XDG_CONFIG_HOME:-$HOME/.config}" ;;
+        nu)
+            if have nu; then
+                nu --no-config-file -c 'print $nu.config-path' 2>/dev/null || printf ''
+            fi
+            ;;
+    esac
+}
+
+# Append the marker block, or refresh the line under it.
+hook_add() { # $1 rc, $2 line, $3 dry
+    rc=$1
+    line=$2
+    dry=$3
+    marker="# ae: aliases from $(store)"
+    if [ -f "$rc" ] && grep -qxF "$marker" "$rc"; then
+        if [ "$(awk -v m="$marker" 'f { print; exit } $0 == m { f = 1 }' "$rc")" = "$line" ]; then
+            say "kept    $rc"
+            return 0
+        fi
+    fi
+    if [ "$dry" = 1 ]; then
+        say "would write $rc"
+        return 0
+    fi
+    mkdir -p "$(dirname "$rc")"
+    if [ -f "$rc" ]; then
+        awk -v m="$marker" 'd { d = 0; next } $0 == m { d = 1; next } { print }' "$rc" >"$rc.ae.$$"
+        mv "$rc.ae.$$" "$rc"
+        if [ -s "$rc" ] && [ -n "$(tail -c 1 "$rc")" ]; then printf '\n' >>"$rc"; fi
+    fi
+    printf '%s\n%s\n' "$marker" "$line" >>"$rc"
+    say "wrote   $rc"
+}
+
+cmd_help() {
+    cat <<EOF
+ae $VERSION: aliases in one plain-text file, for bash, zsh, fish, and nushell.
+
+  ae add NAME BODY...   add, checked in every shell before it is saved
+  ae rm NAME            remove
+  ae edit               open the store in \$EDITOR
+  ae [PATTERN]          list aliases, or search names, docs, and bodies
+  ae [-j|--json] [PAT]  the same rows as JSON, for a shell that makes tables
+  ae build [SHELL...]   write the build for each shell
+  ae init SHELL         print the line for an rc file
+  ae install            hook the shells you pick
+  ae path               print the store path
+  ae version            print the version
+
+  store: $(store)
+  builds: $(sdir)/aliases.bash, .fish, .nu
+EOF
+}
+
+cmd_find() {
+    json=0
+    while [ $# -gt 0 ]; do
+        case $1 in
+            -j|--json) json=1 ;;
+            *) break ;;
+        esac
+        shift
+    done
+    if [ ! -f "$(store)" ]; then
+        if [ "$json" = 1 ]; then printf '[]\n'; return 0; fi
+        say "no store at $(store). Run: ae add NAME BODY"
+        return 0
+    fi
+    if [ "$json" = 1 ]; then
+        engine json "" "${1:-}"
+        return 0
+    fi
+    rows=$(engine list "" "${1:-}")
+    if [ -z "$rows" ]; then
+        if [ -n "${1:-}" ]; then die "no alias matches ${1}"; fi
+        cmd_help
+        return 0
+    fi
+    printf '%s\n' "$rows"
+}
+
+cmd_add() {
+    if [ $# -lt 2 ]; then die "usage: ae add NAME BODY..."; fi
+    name=$1
+    shift
+    body=$*
+    case $name in
+        [A-Za-z_]*) ;;
+        *) die "$name is not a name. Letters, digits, dot, dash, underscore only." ;;
+    esac
+    case $name in
+        *[!A-Za-z0-9_.-]*) die "$name is not a name. Letters, digits, dot, dash, underscore only." ;;
+    esac
+    if engine list "" | awk -v n="$name" '$1 == n { f = 1 } END { exit !f }'; then
+        die "$name exists. Run: ae rm $name"
+    fi
+    word=$(printf '%s\n' "$body" | awk '{ print ($1 ~ /^[A-Za-z][A-Za-z0-9_-]*:/) ? $2 : $1 }')
+    if [ "$word" = "$name" ]; then die "$name calls itself. It would loop."; fi
+    case $body in
+        '#'*|*' #'*) die "$name has a bare hash. It would comment out the rest." ;;
+    esac
+    if have "$name"; then err "warning: $name is on PATH too."; fi
+
+    file=$(store)
+    mkdir -p "$(sdir)"
+    bak="${TMPDIR:-/tmp}/ae-bak.$$"
+    log="${TMPDIR:-/tmp}/ae-log.$$"
+    if [ -f "$file" ]; then cp "$file" "$bak"; else : >"$bak"; fi
+    printf '%s %s\n' "$name" "$body" >>"$file"
+    if ! build_all >"$log" 2>&1; then
+        cp "$bak" "$file"
+        cat "$log" >&2
+        rm -f "$bak" "$log"
+        err "$name breaks a shell, so it was not saved."
+        exit 2
+    fi
+    rm -f "$bak" "$log"
+    say "added $name"
+}
+
+cmd_rm() {
+    if [ $# -ne 1 ]; then die "usage: ae rm NAME"; fi
+    file=$(store)
+    if [ ! -f "$file" ]; then die "no store at $file"; fi
+    tmp="$file.rm.$$"
+    awk -v n="$1" '$1 != n' "$file" >"$tmp"
+    if cmp -s "$tmp" "$file"; then
+        rm -f "$tmp"
+        die "no alias $1"
+    fi
+    mv -f "$tmp" "$file"
+    build_all >/dev/null || err "build failed. Run: ae build"
+    say "removed $1"
+}
+
+cmd_edit() {
+    file=$(store)
+    mkdir -p "$(sdir)"
+    if [ ! -f "$file" ]; then : >"$file"; fi
+    "${EDITOR:-vi}" "$file"
+    build_all >/dev/null || err "build failed. Run: ae build"
+}
+
+cmd_build() {
+    if [ $# -eq 0 ]; then build_all; else build_all "$@"; fi
+}
+
+cmd_init() {
+    case ${1:-} in
+        bash|zsh|fish|nu) hook_line "$1"; printf '\n' ;;
+        *) die "usage: ae init bash|zsh|fish|nu" ;;
+    esac
+}
+
+cmd_install() {
+    dry=0
+    yes=0
+    only=""
+    while [ $# -gt 0 ]; do
+        case $1 in
+            -n|--dry) dry=1 ;;
+            -y|--yes) yes=1 ;;
+            --shells) shift; only=${1:-} ;;
+            --shells=*) only=${1#*=} ;;
+            *) die "usage: ae install [-n] [-y] [--shells LIST]" ;;
+        esac
+        shift
+    done
+    build_all >/dev/null || die "build failed. Run: ae build"
+
+    chosen=""
+    plan=""
+    for s in bash zsh fish nu; do
+        if [ -n "$only" ]; then
+            case " $only " in
+                *" $s "*) ;;
+                *) continue ;;
+            esac
+        fi
+        if have "$s"; then
+            rc=$(rc_of "$s")
+            if [ -n "$rc" ]; then
+                chosen="$chosen $s"
+                plan="$plan  $s  $rc
+$(hook_line "$s")
+"
+            fi
+        fi
+    done
+    if [ -z "$chosen" ]; then die "no shell found. Install bash, zsh, fish, or nu."; fi
+
+    if [ "$dry" = 0 ] && [ "$yes" = 0 ]; then
+        printf 'ae: hook these files?\n%s' "$plan"
+        printf '  [Y/n] '
+        ans=""
+        read -r ans || ans=y
+        case $ans in
+            [Nn]*) say "nothing written"; return 0 ;;
+        esac
+    fi
+    for s in $chosen; do
+        hook_add "$(rc_of "$s")" "$(hook_line "$s")" "$dry"
+    done
+}
+
+cmd_path() { printf '%s\n' "$(store)"; }
+cmd_version() { printf '%s\n' "$VERSION"; }
+
+case ${1:-} in
+    "") cmd_find ;;
+    -h|--help|help) shift; cmd_help ;;
+    add|rm|edit|build|init|install|path|version)
+        c=$1
+        shift
+        "cmd_$c" "$@"
+        ;;
+    find) shift; cmd_find "$@" ;;
+    *) cmd_find "$@" ;;
 esac
-
-exec nu --no-config-file "$dir/ae.nu" "$@"
