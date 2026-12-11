@@ -104,7 +104,7 @@ let checks = [
     ["bare word searches" {||
         # No command named `fil`: the word goes to find, and the table comes back.
         let t = (out "fil")
-        has $t "gd" "name"; has $t "rcap" "name"; lacks $t "gc" "unmatched name"
+        has $t "gd" "name"; has $t "rtail" "name"; lacks $t "gc" "unmatched name"
         let miss = (ae "zzz")
         want ($miss.code == 2) $"no match exited ($miss.code)"
         has $miss.err "no alias matches zzz" "message"
@@ -127,7 +127,7 @@ let checks = [
     }]
     ["set GROUP" {||
         let t = (out "set" "git")
-        has $t "gs" "alias"; lacks $t "rcap" "other group"
+        has $t "gs" "alias"; lacks $t "rtail" "other group"
     }]
     ["test" {||
         want ((out "test" "gc ship it") == "git commit -m ship it") "float slot did not expand"
@@ -243,9 +243,9 @@ let checks = [
     }]
     ["rm" {||
         has (open --raw $env.AL_FILE) "read the tail of a file" "fixture doc line"
-        has (out "rm" "rcap") "removed rcap" "report"
-        want (not (data | any {|l| $l | str starts-with "rcap " })) "alias line left behind"
-        lacks (open --raw $env.AL_FILE) "read the tail of a file" "data file"; lacks (out "find") "rcap" "find"
+        has (out "rm" "rtail") "removed rtail" "report"
+        want (not (data | any {|l| $l | str starts-with "rtail " })) "alias line left behind"
+        lacks (open --raw $env.AL_FILE) "read the tail of a file" "data file"; lacks (out "find") "rtail" "find"
     }]
     ["sync" {||
         let t = (out "sync"); want ($t =~ '^synced ') $"got ($t)"
@@ -445,7 +445,7 @@ let checks = [
         let t = (out "export")
         want ($t | str starts-with "[") $"stdout is not a list: ($t | str substring 0..<20)"
         let rows = ($t | from json)
-        # The rm check ran earlier and took rcap out of the fixture.
+        # The rm check ran earlier and took rtail out of the fixture.
         want (($rows | length) >= 8) $"only ($rows | length) records"
         for col in [group name tag doc body] { want ($col in ($rows | first | columns)) $"no ($col) column" }
         let gs = ($rows | where name == "gs" | get 0)

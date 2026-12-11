@@ -16,4 +16,4 @@ c     cd {0}
 # biggest things here, nushell's du
 sz    nu: ^du -sh * | sort -h | tail -20
 # read the tail of a file
-rcap  sh: tail -n 40 {0}
+rtail  sh: tail -n 40 {0}
