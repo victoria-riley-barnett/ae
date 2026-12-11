@@ -1,0 +1,17 @@
+#!/bin/sh
+# ae — the entry point. It keeps ae's own help, then runs the nushell body.
+self=$0
+while [ -h "$self" ]; do
+    target=$(readlink "$self")
+    case $target in
+        /*) self=$target ;;
+        *) self=$(dirname "$self")/$target ;;
+    esac
+done
+dir=$(cd "$(dirname "$self")" && pwd)
+
+case ${1-} in
+    -h|--help) shift; set -- help "$@" ;;
+esac
+
+exec nu --no-config-file "$dir/ae.nu" "$@"

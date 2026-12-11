@@ -1,46 +1,18 @@
 # ae
 
-aliases interop for bash, zsh, fish, and nushell.
+Aliases in one plain-text file, rendered for bash, zsh, fish, and nushell.
+Each shell checks its own build.
 
-```
-ae                     list aliases
-ae set                 describe the grouping system, and list the groups
-ae set GROUP           list one group
-ae init                print shell code for this shell
-ae init FILE           write nushell defs to FILE
-ae find PATTERN        search names, docs, and bodies
-ae info NAME           the full definition of one alias
-
-ae add NAME BODY...    append an alias
-ae import --from FILE  add aliases from another shell's listing
-ae rm NAME             remove an alias
-ae test "gs -v"        preview what a line expands to
-
-ae check [NAME...]     validate every alias, or only the ones named
-ae doc                 markdown overview
-ae path                print the data file path
+```sh
+curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/install.sh | sh
 ```
 
-Data: `$AL_FILE`, else `~/.config/ae/aliases.txt`
+Then run `ae`. The tool explains itself: `ae help` lists the commands, the
+store, and the builds; `ae help COMMAND` shows the flags of one command; the
+store carries its own groups and doc lines, and `ae doc` prints them.
 
-```
-## group
-# doc line for the alias below it
-name body              plain command words: installed into every shell
-name nu: body          nushell only
-name sh: body          bash and zsh only
-name fish: body        fish only
-```
+Requires nushell.
 
-`{0}`, `{1}` are words. `{1-}` takes the rest of the line.
-
-```
-ln -s "$PWD/ae.nu" ~/.local/bin/ae
-mkdir -p ~/.config/ae && cp aliases.txt ~/.config/ae/
-
-eval "$(ae init)"              # bash, zsh
-ae init fish | source          # fish
-source ~/.cache/ae/aliases.nu  # nushell
-
-nu tests/verify.nu             # the tool checks itself
-```
+Tests: `nu tests/verify.nu`. They read `tests/fixtures/aliases.txt` and write
+only to a temporary directory. The store lives outside the repo; `ae path`
+prints it.
