@@ -1,11 +1,10 @@
-# ae
+# alias engine
 
-Aliases for bash, zsh, fish, and nushell, from one text file.
-
+## Install
 ```sh
 curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/install.sh | sh
 ```
 
-Run `ae`. Requires nushell.
-
-Tests: `nu tests/verify.nu`.
+## Use
+- `ae` lists your aliases
+- `ae xyz` search
