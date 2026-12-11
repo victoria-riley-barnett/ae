@@ -4,12 +4,6 @@
 # Store: $AL_FILE, else ${XDG_CONFIG_HOME:-~/.config}/ae/aliases.txt.
 # Builds sit beside it: aliases.bash (bash and zsh), aliases.fish, aliases.nu.
 #
-#   ## group
-#   # doc line for the alias below
-#   name body         every shell
-#   name nu: body     one shell: sh, bash, zsh, fish, or nu
-#
-# {0}, {1} are words. {1-} takes the rest of the line.
 set -eu
 
 VERSION=0.2.0
@@ -146,7 +140,7 @@ BEGIN {
     BODY[count] = body
     TAG[count] = tag
     GROUP[count] = group
-    DOC[count] = doc
+    NOTE[count] = doc
     doc = ""
 }
 
@@ -158,11 +152,11 @@ END {
         shown = 0
         for (k = 1; k <= count; k++) {
             if (pat != "" && index(tolower(NAME[k]), tolower(pat)) == 0 &&
-                index(tolower(DOC[k]), tolower(pat)) == 0 &&
+                index(tolower(NOTE[k]), tolower(pat)) == 0 &&
                 index(tolower(BODY[k]), tolower(pat)) == 0) continue
             if (mode == "json") {
-                printf "%s{\"group\":\"%s\",\"name\":\"%s\",\"tag\":\"%s\",\"doc\":\"%s\",\"body\":\"%s\"}", \
-                    sep, esc(GROUP[k]), esc(NAME[k]), esc(TAG[k]), esc(DOC[k]), esc(BODY[k])
+                printf "%s{\"name\":\"%s\",\"body\":\"%s\",\"group\":\"%s\",\"notes\":\"%s\"}", \
+                    sep, esc(NAME[k]), esc(BODY[k]), esc(GROUP[k]), esc(NOTE[k])
                 sep = ","
                 continue
             }
@@ -171,8 +165,7 @@ END {
                 if (GROUP[k] != "") print GROUP[k]
                 last = GROUP[k]
             }
-            if (DOC[k] != "") print "  # " DOC[k]
-            printf "  %-10s %s%s\n", NAME[k], (TAG[k] == "all" ? "" : TAG[k] ": "), BODY[k]
+            printf "  %-10s %s%s\n", NAME[k], BODY[k], (NOTE[k] == "" ? "" : "  # " NOTE[k])
             shown = 1
         }
         if (mode == "json") print "]"
@@ -203,7 +196,7 @@ render() { # $1 family -> stdout
     engine render "$1" ""
 }
 
-# A shell that is absent cannot reject the build.
+# non-interactive
 check() { # $1 family, $2 file
     case $1 in
         bash) if have bash; then bash --noprofile --norc -n "$2" >/dev/null; fi ;;
@@ -220,8 +213,7 @@ family_of() {
     esac
 }
 
-# Every family checks before any family writes. A rejected body leaves all
-# builds as they were.
+# Every family checks before any family writes
 build_all() { # $@ families, empty for all
     if [ $# -eq 0 ]; then set -- bash fish nu; fi
     fams=""
@@ -272,7 +264,7 @@ hook_line() { # $1 shell
             printf 'test -r "%s"; and source "%s"; and function _ae_src --on-event fish_prompt; source "%s"; end' "$b" "$b" "$b"
             ;;
         nu)
-            printf "source '%s'; def --env ae [...rest: string] { let c = (\$rest | get -o 0 | default ''); if \$c in [add rm edit build init install path version help] { ^ae ...\$rest } else { ^ae --json ...\$rest | from json } }" "$(out_of nu)"
+            printf "source '%s'; def --env ae [...rest: string] { let c = (\$rest | get -o 0 | default ''); if \$c in [add rm edit build install info help] { ^ae ...\$rest } else { let r = (^ae --json ...\$rest | from json); if (\$r | is-empty) and (\$c != '') { ^ae ...\$rest } else { \$r } } }" "$(out_of nu)"
             ;;
     esac
 }
@@ -291,20 +283,15 @@ rc_of() { # $1 shell
 }
 
 # Append the marker block, or refresh the line under it.
-hook_add() { # $1 rc, $2 line, $3 dry
+hook_add() { # $1 rc, $2 line
     rc=$1
     line=$2
-    dry=$3
     marker="# ae: aliases from $(store)"
     if [ -f "$rc" ] && grep -qxF "$marker" "$rc"; then
         if [ "$(awk -v m="$marker" 'f { print; exit } $0 == m { f = 1 }' "$rc")" = "$line" ]; then
             say "kept    $rc"
             return 0
         fi
-    fi
-    if [ "$dry" = 1 ]; then
-        say "would write $rc"
-        return 0
     fi
     mkdir -p "$(dirname "$rc")"
     if [ -f "$rc" ]; then
@@ -320,19 +307,13 @@ cmd_help() {
     cat <<EOF
 ae $VERSION: aliases in one plain-text file, for bash, zsh, fish, and nushell.
 
-  ae add NAME BODY...   add, checked in every shell before it is saved
-  ae rm NAME            remove
-  ae edit               open the store in \$EDITOR
-  ae [PATTERN]          list aliases, or search names, docs, and bodies
-  ae [-j|--json] [PAT]  the same rows as JSON, for a shell that makes tables
+  ae [pattern]
+  ae add NAME BODY...   add alias
+  ae rm NAME            remove alias
+  ae edit               edit aliases in \$EDITOR
   ae build [SHELL...]   write the build for each shell
-  ae init SHELL         print the line for an rc file
-  ae install            hook the shells you pick
-  ae path               print the store path
-  ae version            print the version
-
-  store: $(store)
-  builds: $(sdir)/aliases.bash, .fish, .nu
+  ae install [-n]       hook the shells you pick
+  ae info               version, store, and builds
 EOF
 }
 
@@ -429,13 +410,6 @@ cmd_build() {
     if [ $# -eq 0 ]; then build_all; else build_all "$@"; fi
 }
 
-cmd_init() {
-    case ${1:-} in
-        bash|zsh|fish|nu) hook_line "$1"; printf '\n' ;;
-        *) die "usage: ae init bash|zsh|fish|nu" ;;
-    esac
-}
-
 cmd_install() {
     dry=0
     yes=0
@@ -473,7 +447,12 @@ $(hook_line "$s")
     done
     if [ -z "$chosen" ]; then die "no shell found. Install bash, zsh, fish, or nu."; fi
 
-    if [ "$dry" = 0 ] && [ "$yes" = 0 ]; then
+    if [ "$dry" = 1 ]; then
+        printf 'ae: these lines, nothing written yet\n%s' "$plan"
+        return 0
+    fi
+
+    if [ "$yes" = 0 ]; then
         printf 'ae: hook these files?\n%s' "$plan"
         printf '  [Y/n] '
         ans=""
@@ -483,17 +462,18 @@ $(hook_line "$s")
         esac
     fi
     for s in $chosen; do
-        hook_add "$(rc_of "$s")" "$(hook_line "$s")" "$dry"
+        hook_add "$(rc_of "$s")" "$(hook_line "$s")"
     done
 }
 
-cmd_path() { printf '%s\n' "$(store)"; }
-cmd_version() { printf '%s\n' "$VERSION"; }
+cmd_info() {
+    printf '%s\n' "ae $VERSION" "$(store)" "$(sdir)/aliases.bash, .fish, .nu"
+}
 
 case ${1:-} in
     "") cmd_find ;;
     -h|--help|help) shift; cmd_help ;;
-    add|rm|edit|build|init|install|path|version)
+    add|rm|edit|build|install|info)
         c=$1
         shift
         "cmd_$c" "$@"
