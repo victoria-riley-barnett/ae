@@ -21,7 +21,7 @@ ae doc                 markdown overview
 ae path                print the data file path
 ```
 
-Data: `$AL_FILE`, else `~/.config/ae/aliases.txt`
+Data is in `$AL_FILE`, else `~/.config/ae/aliases.txt`
 
 ```
 ## group
@@ -30,17 +30,4 @@ name body              plain command words: installed into every shell
 name nu: body          nushell only
 name sh: body          bash and zsh only
 name fish: body        fish only
-```
-
-`{0}`, `{1}` are words. `{1-}` takes the rest of the line.
-
-```
-ln -s "$PWD/ae.nu" ~/.local/bin/ae
-mkdir -p ~/.config/ae && cp aliases.txt ~/.config/ae/
-
-eval "$(ae init)"              # bash, zsh
-ae init fish | source          # fish
-source ~/.cache/ae/aliases.nu  # nushell
-
-nu tests/verify.nu             # the tool checks itself
 ```
