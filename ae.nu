@@ -1,27 +1,19 @@
 #!/usr/bin/env -S nu --no-config-file
 
-# ae — aliases interop for bash, zsh, fish, and nushell.
-#
-# `ae help` lists the commands. `ae help COMMAND` shows the flags of one.
-#
-# Data: $AL_FILE, else ~/.config/ae/aliases.txt
-# Builds: aliases.bash, aliases.fish, and aliases.nu beside the store.
+# ae — aliases for bash, zsh, fish, and nushell, from one text file.
+# Data: $AL_FILE, else ~/.config/ae/aliases.txt. Builds sit beside the store.
 #
 #   ## group
 #   # doc line for the alias below it
-#   name body              plain command words: installed into every shell
-#   name nu: body          nushell only
-#   name sh: body          bash and zsh only
-#   name fish: body        fish only
+#   name body        every shell
+#   name nu: body    nushell only; sh: bash and zsh; fish: fish
 #
 # {0}, {1} are words. {1-} takes the rest of the line.
 
 const VERSION = "0.1.0"
-# One record per shell that ae writes code for.
-#   name    the name on the command line and in a tag
-#   family  shells that share output, so one renderer and one check serve both
-#   mode    defs: the check sources the file; code: the shell parses it
-#   check   argv that validates a file, with the path added last
+
+# One record per shell. family: shells that share a file and a check;
+# mode: defs sources the file, code parses it; check: argv, path added last.
 # To add a shell, add a record here and a branch in ae-render.
 def ae-targets [] {
     [
@@ -32,7 +24,6 @@ def ae-targets [] {
     ]
 }
 
-# The names ae accepts on the command line and in a tag.
 def ae-shells [] { ae-targets | get name }
 
 def ae-target [shell: string] {
@@ -43,7 +34,6 @@ def ae-target [shell: string] {
     $t
 }
 
-# A tag names a shell, a family, or `sh` for the bash family.
 def ae-tag-family [tag: string] {
     if $tag == "sh" { return "bash" }
     ae-targets | where name == $tag | get -o 0.family | default $tag
@@ -73,7 +63,6 @@ def ae-tagged [a: record, shell: string] {
     $a.tag == "all" or (ae-tag-family $a.tag) == (ae-target $shell).family
 }
 
-# Read the data file into records: name, body, tag, doc, group, line.
 def ae-parse [] {
     let file = (ae-file)
     if not ($file | path exists) { return [] }
@@ -111,7 +100,6 @@ def ae-parse [] {
     $rows
 }
 
-# {0} and {1-} slots: how many, and does the last one take the rest of the line.
 def ae-slots [body: string] {
     let hits = (
         $body | parse --regex '\{(?<n>\d+)(?<tail>-)?\}'
@@ -124,7 +112,6 @@ def ae-slots [body: string] {
     }
 }
 
-# bash and zsh share this: functions, so slots and trailing words work.
 def ae-to-sh [a: record] {
     let s = (ae-slots $a.body)
     mut body = $a.body
@@ -157,8 +144,7 @@ def ae-to-fish [a: record] {
     $"function ($a.name)\n    ($body)\nend"
 }
 
-# Nushell: a def per alias. Wrapped when words pass through, --env when the body
-# leaves the directory behind.
+# Nushell: a def per alias. --wrapped when words pass through, --env for cd.
 def ae-to-nu [a: record] {
     let s = (ae-slots $a.body)
     mut body = $a.body
@@ -186,8 +172,6 @@ def ae-to-nu [a: record] {
     $'def ($flags)($a.name) [($sig | str join " ")] { ($body) }'
 }
 
-# The whole file for one shell, checked by that shell before it is used.
-# `only` limits the output to a set of rows, for `ae check NAME`.
 def ae-render [shell: string, only?: list] {
     let shell = (ae-target $shell).family
     let rows = (if $only == null { ae-parse } else { $only } | where {|r| ae-tagged $r $shell })
@@ -217,7 +201,7 @@ def ae-check [shell: string, code: string] {
     { shell: $t.name, ok: ($r.exit_code == 0), error: ($r.stderr | str trim) }
 }
 
-# Validate, then print. Never prints code that the target shell rejects.
+# Never prints code the target shell rejects.
 def ae-emit [shell: string, out?: path] {
     if $out != null {
         let r = (ae-write $shell $out)
@@ -227,20 +211,17 @@ def ae-emit [shell: string, out?: path] {
     }
 }
 
-# Builds sit beside the store, in the XDG config directory.
 def ae-build-dir [] {
     let dir = ($env.AL_DIR? | default (ae-file | path dirname))
     $dir | path expand
 }
 
-# A path with its parent resolved, so /tmp and /private/tmp compare equal.
-# The file itself may not exist yet, so expand the directory, then join the name.
+# The parent is resolved, so /tmp and /private/tmp compare equal.
 def ae-real-path [p: path] {
     let dir = ($p | path dirname)
     if ($dir | path exists) { ($dir | path expand) | path join ($p | path basename) } else { $p | path expand }
 }
 
-# The build file for one family: aliases.bash, aliases.fish, aliases.nu.
 def ae-build-path [family: string] {
     if $family == "nu" {
         let alt = ($env.AL_NU_OUT? | default "")
@@ -273,27 +254,19 @@ def ae-write [shell: string, out: path, only?: list] {
     { family: $shell, state: "wrote", path: $full }
 }
 
-# Every family once, after checks. Used by install and by the chezmoi script.
 def ae-build-all [] {
     ae-targets | get family | uniq | each {|f| ae-write $f (ae-build-path $f) }
 }
 
-# Rewrite the build nushell sources. Mutations call it, so the next `source` is
-# enough. Call it yourself after editing aliases.txt by hand.
 def ae-sync [] {
     ae-write "nu" (ae-nu-out) | ignore
 }
 
-# Chezmoi carries the store, ae renders it. The run script below rebuilds
-# after an apply, and only when the store changed.
-
 def ae-chezmoi-name [] { "run_onchange_after_ae.sh.tmpl" }
 
-# Where the store sits in the source tree, or "" when chezmoi does not carry it.
 def ae-chezmoi-store-src [] {
     let src = (ae-chezmoi-source)
     if $src == "" { return "" }
-    # An override source has no chezmoi state to ask, so assume the default name.
     if ($env.AL_CHEZMOI_SOURCE? | default "") != "" {
         return (["dot_config" "ae" "aliases.txt"] | path join)
     }
@@ -304,7 +277,6 @@ def ae-chezmoi-store-src [] {
     try { $p | path relative-to $src } catch { "" }
 }
 
-# The hash line makes chezmoi rerun the script only when the store changes.
 def ae-chezmoi-script [rel: string] {
     let hash = (if $rel == "" { '{{ "store is not managed" }}' } else { $'{{ include "($rel)" | sha256sum }}' })
     [
@@ -328,7 +300,6 @@ def ae-chezmoi-source [] {
     $r.stdout | str trim
 }
 
-# "managed", "not managed", or "" when only a real chezmoi home can answer.
 def ae-chezmoi-managed [] {
     if ($env.AL_CHEZMOI_SOURCE? | default "") != "" { return "" }
     if (which chezmoi | is-empty) { return "" }
@@ -340,8 +311,8 @@ def ae-chezmoi-managed [] {
     if ($r.stdout | lines | any {|l| ($l | str trim) == $rel }) { "managed" } else { "not managed" }
 }
 
+# $SHELL is inherited and can lie, so ask the parent process.
 def ae-current-shell [] {
-    # $SHELL is inherited and can lie, so ask the process that started us.
     let parent = (try { ^ps -o ppid= -p $nu.pid | str trim } catch { "" })
     let comm = (if $parent == "" { "" } else {
         try { ^ps -o comm= -p $parent | str trim } catch { "" }
@@ -352,7 +323,6 @@ def ae-current-shell [] {
     if $fromEnv in ["nu" "bash" "zsh" "fish"] { $fromEnv } else { "bash" }
 }
 
-# Textual expansion for `ae test`: what will this line become?
 def ae-expand [line: string] {
     let words = ($line | split row ' ' | where {|w| $w != "" })
     if ($words | is-empty) { return "" }
@@ -393,7 +363,6 @@ def ae-problems [rows: list] {
     | where {|p| $p != null }
 }
 
-
 def main [...args: string] {
     let words = ($args | where {|w| $w != "" })
     # An empty store is a first run: show help, not a table.
@@ -414,9 +383,6 @@ def main [...args: string] {
     $rows
 }
 
-# Every subcommand in one table. `ae help`, the completions, and the tests
-# read it, so the list cannot drift.
-#   group  core: one row with its usage; shells, store: a name only
 def ae-commands [] {
     [
         { name: "add", usage: "NAME BODY...", group: "core", help: "add, checked before it is saved" }
@@ -444,7 +410,6 @@ def ae-commands [] {
     ]
 }
 
-# The command list, from the one table above.
 def "main help" [command?: string] {
     let known = (ae-commands | get name)
     if $command != null {
@@ -496,7 +461,6 @@ def "main find" [
     if $json { $rows } else { $rows | select group name tag doc body }
 }
 
-# Store lines for records, in the syntax ae-parse reads back.
 # A group heading, then a doc line, then the alias. `all` writes no tag.
 def ae-record-lines [rows: list] {
     mut lines = []
@@ -516,15 +480,12 @@ def ae-record-lines [rows: list] {
     $lines
 }
 
-# Append lines to the store: one newline between, none at the front.
 def ae-append [before: string, text: string] {
     let b = ($before | str trim)
     let t = ($text | str trim)
     (if $b == "" { $t } else { $b + (char nl) + $t }) + (char nl)
 }
 
-# The rows of a JSON export, with defaults filled in.
-# Bad JSON exits 2 before any write, so the store stays as it was.
 def ae-json-rows [file: path] {
     let text = (try { open --raw $file } catch { "" })
     let rows = (try { $text | from json } catch { null })
@@ -552,7 +513,6 @@ def ae-json-rows [file: path] {
     }
 }
 
-# Every record as JSON: group, name, tag, doc, body, in file order.
 def "main export" [file?: path] {
     let rows = (ae-parse | select group name tag doc body)
     let text = ($rows | to json)
@@ -566,7 +526,6 @@ def "main export" [file?: path] {
     let n = ($rows | length)
     print ("wrote " + $out + " (" + ($n | into string) + " records)")
 }
-# Choose one alias and print its name, to insert at the prompt.
 def "main pick" [pattern?: string] {
     let rows = (if $pattern == null { ae-parse } else {
         let hit = (ae-matcher $pattern)
@@ -576,12 +535,10 @@ def "main pick" [pattern?: string] {
         print --stderr $"no alias in ($pattern)"
         exit 2
     }
-    # A pipe gets name and body, one row per line.
     if not (is-terminal --stdin) {
         print ($rows | each {|r| $"($r.name)\t($r.body)" } | str join (char nl))
         return
     }
-    # No fzf: show the rows, so a name is still there to copy.
     if (which fzf | is-empty) {
         print ($rows | each {|r| $"($r.name)\t($r.body)" } | str join (char nl))
         print --stderr "no fzf. Rows above. Use ae find WORD to narrow."
@@ -604,7 +561,6 @@ def "main pick" [pattern?: string] {
     print $name
 }
 
-# Show one alias in full.
 def "main info" [name: string] {
     let r = (ae-parse | where name == $name | first)
     if ($r | is-empty) { error make { msg: $'no alias ($name)' } }
@@ -629,15 +585,10 @@ def "main info" [name: string] {
 #   alias gs 'git status -sb'      fish          fish
 #   alias gs = git status -sb      nushell       nu
 #   def gs [] { git status -sb }   nushell       nu
-# A nushell def with parameters, a zsh global alias, or a nushell body that
-# reads $variables is skipped: ae cannot carry it to the other shells.
 def ae-import-line [line: string] {
     let raw = ($line | str trim)
-    # Only a declaration is a candidate, so prose and noise never become aliases.
     if ($raw | is-empty) or ($raw | str starts-with "#") { return null }
-    # A zsh global or suffix alias is not a command, so it cannot be a function.
     if ($raw =~ '^(export\s+)?alias\s+(-g|-s|--global)\s') { return null }
-    # A pattern or function abbreviation has no body that ae can carry.
     if ($raw =~ '^abbr\b.*(--regex|--function|--command)') { return null }
     let kind = (
         if ($raw =~ '^(export\s+)?alias\s') { "alias" }
@@ -657,7 +608,6 @@ def ae-import-line [line: string] {
     let sp = ($t | str index-of " ")
     let spaced = ($t | str index-of " = ")
     let tight = ($t | str index-of "=")
-    # A nushell alias spaces its equals sign out; a shell alias does not.
     let form = (
         if ($spaced >= 0) and ($spaced == $sp) { "nu" }
         else if ($tight >= 0) and (($sp < 0) or ($tight < $sp)) { "shell" }
@@ -687,7 +637,6 @@ def ae-import-line [line: string] {
     { name: $name, body: $body, tag: $tag }
 }
 
-# `def NAME [] { BODY }` from nushell. Parameters and $variables cannot cross.
 def ae-import-def [raw: string] {
     let t = ($raw | str replace --regex '^(export\s+)?def\s+(--\w+\s+)*' '')
     let sp = ($t | str index-of " ")
@@ -699,7 +648,6 @@ def ae-import-def [raw: string] {
     let sig = ($rest | str substring 0..<$open)
     if ($sig | str replace --all "[" "" | str replace --all "]" "" | str trim) != "" { return null }
     let inner = ($rest | str substring ($open + 1).. | str trim)
-    # `def f [] { body }` closes with the brace that opened it, so drop one only.
     if not ($inner | str ends-with "}") { return null }
     let body = ($inner | str substring 0..<(($inner | str length) - 1) | str trim)
     if ($body | is-empty) or ($body | str contains "$") { return null }
@@ -707,7 +655,6 @@ def ae-import-def [raw: string] {
     { name: $name, body: $body, tag: "nu" }
 }
 
-# Take one pair of quotes off a body.
 def ae-unquote [s: string] {
     let n = ($s | str length)
     if $n < 2 { return $s }
@@ -719,7 +666,6 @@ def ae-unquote [s: string] {
     $s
 }
 
-# Append one alias, after every shell accepts it.
 def "main add" [
     name: string
     ...body: string
@@ -730,8 +676,6 @@ def "main add" [
         print --stderr "usage: ae add NAME BODY..."
         exit 2
     }
-    # The store keeps one record per line: name, space, body.
-    # A name outside that shape cannot read back. Refuse it here.
     if ($name !~ '^[A-Za-z_][A-Za-z0-9_.-]*$') {
         print --stderr $'($name) is not a name. Letters, digits, dot, dash, underscore only.'
         exit 2
@@ -740,17 +684,14 @@ def "main add" [
         error make { msg: $'($name) exists. `ae rm ($name)` first.' }
     }
     let want = (ae-tag $text)
-    # A body that opens with its own name would call itself.
     if (($want.body | split row ' ' | first) == $name) {
         print --stderr $'($name) calls itself. It would loop.'
         exit 2
     }
-    # A bare hash starts a comment. It would drop the rest.
     if ($want.body =~ '(^|\s)#') {
         print --stderr $'($name) has a bare hash. It would comment out the rest.'
         exit 2
     }
-    # Many aliases shadow a real command on purpose. Warn only.
     let hit = (try { which $name | get -o 0 } catch { null })
     if ($hit | is-not-empty) {
         print --stderr $'warning: ($name) is on PATH too.'
@@ -758,7 +699,6 @@ def "main add" [
     let before = (if ($file | path exists) { open --raw $file } else { "" })
     mkdir ($file | path dirname)
     ae-append $before $"($name) ($text)" | save --force $file
-    # Read the store back. The body must match the typed body.
     let back = (ae-parse | where name == $name | get -o 0)
     if ($back | is-empty) or ($back.body != $want.body) or ($back.tag != $want.tag) {
         $before | save --force $file
@@ -779,7 +719,6 @@ def "main add" [
     print $"added ($name)"
 }
 
-# Read declarations from other shells' files, or a JSON export.
 def "main import" [
     ...files: path       # rc files or listings, such as ~/.zshrc
     --tag: string        # tag every row with this shell: sh, fish, or nu
@@ -800,7 +739,6 @@ def "main import" [
     if $tag != null and $tag not-in (ae-targets | get family | append (ae-shells) | append "sh" | uniq) {
         error make { msg: $"unknown tag ($tag). Use one of (ae-shells | str join ', ')." }
     }
-    # Each line keeps the tag of the shell it came from, unless one is given.
     let rows = (
         if $json {
             ae-json-rows ($files | first)
@@ -839,7 +777,6 @@ def "main import" [
     print $"imported ($fresh | length), skipped ($skipped)"
 }
 
-# Remove one alias and its doc lines.
 def "main rm" [name: string] {
     let file = (ae-file)
     let rows = (ae-parse | where name == $name)
@@ -876,12 +813,10 @@ def "main edit" [...extra: string] {
     )
     let words = ($editor | split row ' ' | where {|w| $w != "" })
     ^($words | first) ...($words | skip 1) $file
-    # A hand edit is still an edit: refresh the file nushell sources, then check.
     ae-build-all | ignore
     main check
 }
 
-# Show what a line becomes, without running it.
 def "main test" [...line: string] {
     let l = ($line | str join ' ')
     let out = (ae-expand $l)
@@ -919,20 +854,17 @@ def "main build" [...shells: string --dry (-n)] {
     }
 }
 
-# Rebuild the nushell build alone.
 def "main sync" [] {
     ae-sync
     print $"synced (ae-nu-out | path expand), alt+r reloads nushell"
 }
 
-# Validate the store in every shell.
 def "main check" [...names: string --json (-j)] {
     let all = (ae-parse)
     let missing = ($names | where {|n| $n not-in ($all | get name) })
     if ($missing | is-not-empty) { error make { msg: $"no alias ($missing | str join ', ')" } }
     let rows = (if ($names | is-empty) { $all } else { $all | where {|r| $r.name in $names } })
     let problems = (ae-problems $rows)
-    # One row per output family: bash covers zsh.
     let targets = (ae-targets | where {|t| $t.name == $t.family } | get name)
     let shells = (
         $targets | each {|s|
@@ -956,28 +888,23 @@ def "main check" [...names: string --json (-j)] {
             print "aliases:"
             print ($problems | each {|p| $"  ($p.name | fill -a left -w 12) ($p.notes)" } | str join (char nl))
         }
-        # A checker must fail loudly: scripts read the exit code.
         let failed = ($shells | where {|r| $r.ok == false } | length) + ($problems | length)
         if $failed > 0 { exit 1 }
     }
 }
-# Read a startup file. An absent file reads as empty text.
 def ae-rc-text [rc: path] {
     if ($rc | path exists) { open --raw $rc } else { "" }
 }
 
-# A build is stale when the store is newer. A missing file is not stale.
 def ae-stale [build: path, store: path] {
     if not (($build | path exists) and ($store | path exists)) { return false }
     (ls $build | get 0.modified) < (ls $store | get 0.modified)
 }
 
-# Shorten a path under home to ~, for the report.
 def ae-tilde [p: path] {
     $p | str replace $'($nu.home-dir | path expand)/' "~/"
 }
 
-# One shell: build, freshness, syntax, then the hook line.
 def ae-doctor-shell [hook: record, store: path] {
     let build = (ae-build-path (ae-tag-family $hook.shell))
     if (which $hook.shell | is-empty) {
@@ -1001,7 +928,6 @@ def ae-doctor-shell [hook: record, store: path] {
     { shell: $hook.shell, rc: $hook.rc, state: (if $note == "" { "ok" } else { "fail" }), note: $note }
 }
 
-# Report the install: store, builds, hook lines. Writes nothing.
 def "main doctor" [] {
     let store = (ae-file | path expand)
     let shells = (ae-hooks "source" | each {|h| ae-doctor-shell $h $store })
@@ -1019,7 +945,6 @@ def "main doctor" [] {
     if $problems > 0 { exit 1 }
 }
 
-# Print the store as markdown.
 def "main doc" [] {
     let rows = (ae-parse)
     let groups = ($rows | group-by group --to-table)
@@ -1037,7 +962,6 @@ def "main doc" [] {
     } | str join "\n\n"
 }
 
-# Print shell code, or write the nushell build.
 def "main init" [
     what?: string      # a shell name, or a FILE to write nushell defs to
     --list
@@ -1051,7 +975,6 @@ def "main init" [
     ae-emit ($what | default (ae-current-shell))
 }
 
-# The store written on a first install.
 def ae-starter [] {
     [
         "## git"
@@ -1064,11 +987,8 @@ def ae-starter [] {
         "gc    git commit -m {0-}"
     ] | str join (char nl)
 }
-# `ae install` writes one hook line into each shell's startup file. A marker
-# comment makes a second run leave the file alone.
-
-# Hook line for bash and zsh. A stamp file holds the last loaded build's mtime,
-# so one -nt test runs per prompt.
+# `ae install` writes one line into each startup file; a marker stops a second
+# run. A stamp holds the last build's mtime, so one -nt test runs per prompt.
 def ae-hook-sh [shell: string, file: string] {
     let b = $'"($file)"'
     let stamp = $'"${TMPDIR:-/tmp}/ae-($shell)-$$.stamp"'
@@ -1086,8 +1006,6 @@ def ae-hook-sh [shell: string, file: string] {
     ] | str join "; "
 }
 
-# Hook line for fish. A function on the fish_prompt event, so no prompt
-# function is wrapped.
 def ae-hook-fish [file: string] {
     let b = $'"($file)"'
     [
@@ -1097,8 +1015,6 @@ def ae-hook-fish [file: string] {
     ] | str join "; "
 }
 
-# One record per shell: its name, the file it reads at startup, and the line
-# that loads the aliases there. `mode` is "source" (default) or "eval".
 def ae-hooks [mode?: string] {
     let mode = ($mode | default "source")
     let home = ($nu.home-dir | path expand)
@@ -1108,7 +1024,6 @@ def ae-hooks [mode?: string] {
     let nuout = (ae-build-path "nu")
     let found = (which ae | get -o 0.path | default "")
     let live = (if $found == "" { "ae" } else { $found })
-    # eval runs ae at each start.
     let evalsh = ('eval "$(' + $live + ' init)"')
     let bashline = (if $mode == "eval" { $evalsh } else { ae-hook-sh "bash" $sh })
     let zshline = (if $mode == "eval" { $evalsh } else { ae-hook-sh "zsh" $sh })
@@ -1121,8 +1036,6 @@ def ae-hooks [mode?: string] {
     ]
 }
 
-
-# Ask which shells to hook. Empty answer means all of them.
 def ae-pick [hooks: list] {
     print "ae: the hook line goes into the startup file of each shell you pick."
     for h in ($hooks | enumerate) {
@@ -1147,8 +1060,7 @@ def ae-hook-add [hook: record, store: path, dry: bool] {
     let lines = ($text | lines)
     let at = ($lines | enumerate | where {|l| $l.item | str starts-with $marker } | get -o 0.index)
     if $at != null {
-        # A build line from an older ae: replace it, so the hook keeps up.
-        if ($lines | get -o ($at + 1) | default "") == $hook.line { return "kept" }
+            if ($lines | get -o ($at + 1) | default "") == $hook.line { return "kept" }
         if $dry { return "dry" }
         let out = ($lines | update ($at + 1) $hook.line)
         $"($out | str join (char nl))(char nl)" | save --force $hook.rc
@@ -1162,7 +1074,6 @@ def ae-hook-add [hook: record, store: path, dry: bool] {
     "wrote"
 }
 
-# Pick shells, write their hooks, build, and create the store.
 def "main install" [
     --shells: string   # only these shells: bash, zsh, fish, nu
     --yes (-y)         # no prompt: every detected shell
@@ -1217,7 +1128,6 @@ def "main install" [
     print "  check   every shell accepted its build"
 }
 
-# Manage the chezmoi run script.
 def "main chezmoi" [
     action?: string   # add: install the run script; script: print it
     --force (-f)      # replace an existing run script
@@ -1260,7 +1170,6 @@ def "main chezmoi" [
     if not $present { print "next: ae chezmoi add" }
 }
 
-# Print a completion spec for one shell.
 def "main complete" [shell?: string] {
     let s = ($shell | default (ae-current-shell))
     let t = (ae-target $s)
@@ -1279,7 +1188,6 @@ def "main complete" [shell?: string] {
     $'complete -W "($words)" ae'
 }
 
-# The grouping system: `## heading` in the data file, shown with its aliases.
 def "main set" [group?: string] {
     let rows = (ae-parse)
     let known = ($rows | get group | uniq)

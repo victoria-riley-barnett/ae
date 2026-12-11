@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
 # Black-box checks for ae. Run: nu tests/verify.nu
-# Every path is temporary: AL_FILE and AL_NU_OUT point into a fresh mktemp dir.
 
 let tmp = (^mktemp -d | str trim)
 $env.VTMP = $tmp
@@ -12,7 +11,6 @@ cp ($env.AE | path dirname | path join "tests" "fixtures" "aliases.txt") $env.AL
 
 const LIMIT = "20"
 
-# Run argv with a 20 second limit. Returns the exit code plus trimmed out and err.
 def sh [...argv: string] {
     let tmo = (which timeout | get -o 0.path | default "")
     let r = (if $tmo == "" { do { ^$argv.0 ...($argv | skip 1) } | complete } else { do { ^$tmo $LIMIT ...$argv } | complete })
@@ -21,8 +19,6 @@ def sh [...argv: string] {
 
 def ae [...args: string] { sh "nu" "--no-config-file" $env.AE ...$args }
 
-# Run ae with HOME and its config dirs pointed into a sandbox, so the
-# startup files of the real user are never touched.
 def ae-in [home: string, ...args: string] {
     let vars = [
         $"HOME=($home)"
@@ -39,10 +35,8 @@ def out-in [home: string, ...args: string] {
     $r.out
 }
 
-# The ae command line as a string, for use inside another shell.
 def ae-cmd [] { "nu --no-config-file " + $env.AE }
 
-# Run ae, fail the check on a non-zero exit, return stdout.
 def out [...args: string] {
     let r = (ae ...$args)
     want ($r.code == 0) $"exit ($r.code): ($r.err)"
@@ -63,7 +57,6 @@ def on-path [name: string] { (which $name | is-not-empty) }
 def data [] { open --raw $env.AL_FILE | lines | each {|l| $l | str trim } }
 def defs [] { open --raw $env.AL_NU_OUT }
 
-# `eval "$(ae init SHELL)"; <does gs exist>; zz` must define gs and run it.
 def init-check [bin: string, ...flags: string] {
     let probe = if $bin == "zsh" { "whence -w gs" } else { "type -t gs" }
     let r = (sh $bin ...$flags "-c" ('eval "$(' + (ae-cmd) + ' init ' + $bin + ')"; ' + $probe + '; zz'))
@@ -73,7 +66,6 @@ def init-check [bin: string, ...flags: string] {
     want (($o | last) == "ok") $"zz printed ($o | last)"
 }
 
-# A body returns {skip: reason} to skip. A thrown error is a FAIL.
 def check [name: string, body: closure] {
     let r = (try {
         let got = (do $body)
@@ -97,12 +89,10 @@ let checks = [
         has $t "gs" "name"; has $t "git status -sb" "body"; has $t "git" "group"
     }]
     ["bare ae shows the table" {||
-        # No word prints the table. A `return` once dropped it.
         let t = (out)
         has $t "gs" "name"; has $t "git status -sb" "body"; has $t "git" "group"
     }]
     ["bare word searches" {||
-        # No command named `fil`: the word goes to find, and the table comes back.
         let t = (out "fil")
         has $t "gd" "name"; has $t "rtail" "name"; lacks $t "gc" "unmatched name"
         let miss = (ae "zzz")
@@ -314,7 +304,6 @@ let checks = [
         want ((ae "help" "nope").code == 2) "unknown command did not exit 2"
     }]
     ["help matches" {||
-        # One table feeds the help, the completions, and the tests.
         let code = $"source ($env.AE); ae-commands | get name | to json"
         let names = ((sh "nu" "--no-config-file" "-c" $code).out | from json)
         let done = ((out "complete" "nu") | from nuon | get value)
@@ -387,7 +376,6 @@ let checks = [
         has $r.out "aliases" "store count"
     }]
     ["doctor no hook" {||
-        # A store and its builds, no startup file hooked: every shell fails.
         let home = ($env.VTMP | path join "doctor-bare")
         mkdir $home
         cp $env.AL_FILE ($home | path join "aliases.txt")
@@ -399,7 +387,6 @@ let checks = [
         lacks $r.err "Error:" "nu error"
     }]
     ["doctor no store" {||
-        # Nothing installed at all: report missing, do not throw.
         let home = ($env.VTMP | path join "doctor-empty")
         mkdir $home
         let r = (ae-in $home "doctor")
@@ -409,7 +396,6 @@ let checks = [
         lacks $r.err "Error:" "nu error"
     }]
     ["doctor stale hook" {||
-        # A hook line that names another file fails, even with the marker there.
         let home = ($env.VTMP | path join "doctor-stale")
         mkdir $home
         out-in $home "install" "--yes" | ignore
@@ -422,7 +408,6 @@ let checks = [
         has $r.out "out of date" "stale hook line"
     }]
     ["pick lists names" {||
-        # No tty: the pipe path prints name and body, and nothing else.
         let r = (do { "" | ^nu --no-config-file $env.AE pick } | complete)
         want ($r.exit_code == 0) $r.stderr
         let t = ($r.stdout | str trim)
@@ -445,7 +430,6 @@ let checks = [
         let t = (out "export")
         want ($t | str starts-with "[") $"stdout is not a list: ($t | str substring 0..<20)"
         let rows = ($t | from json)
-        # The rm check ran earlier and took rtail out of the fixture.
         want (($rows | length) >= 8) $"only ($rows | length) records"
         for col in [group name tag doc body] { want ($col in ($rows | first | columns)) $"no ($col) column" }
         let gs = ($rows | where name == "gs" | get 0)
@@ -472,14 +456,12 @@ let checks = [
         let nus = ($dir | path join "aliases.nu")
         $a | save --force $json
         let vars = [$"AL_FILE=($store)" $"AL_NU_OUT=($nus)"]
-        # An empty store takes every row, then exports the same text again.
         let r = (sh "env" ...$vars "nu" "--no-config-file" $env.AE "import" "--json" $json)
         want ($r.code == 0) $"exit ($r.code): ($r.err)"
         has $r.out "skipped 0" "import line"
         let b = (sh "env" ...$vars "nu" "--no-config-file" $env.AE "export")
         want ($b.code == 0) $b.err
         want ($a == $b.out) "the second export differs from the first"
-        # A second import adds nothing, so the store stays as it is.
         let again = (sh "env" ...$vars "nu" "--no-config-file" $env.AE "import" "--json" $json)
         want ($again.code == 0) $again.err
         has $again.out "nothing to import" "second import line"
@@ -506,9 +488,7 @@ let checks = [
         want ($r.code != 0) $"a broken body exited ($r.code)"
         want ((open --raw $env.AL_FILE) == $before) "the store changed"
     }]
-    # Each name is new, and each home is its own store: no row leaks a name.
     ["add hash body" {||
-        # A bare hash is refused. A glued hash is a word, and it survives.
         let home = ($env.VTMP | path join "add-hash")
         let bad = (ae-in $home "add" "hh" "echo" "a" "#" "b")
         want ($bad.code == 2) $"bare hash exited ($bad.code): ($bad.err)"
@@ -534,7 +514,6 @@ let checks = [
         lacks $blob "loopy" "refused name"
     }]
     ["add existing name" {||
-        # gs is in the starter store. The second add must not touch it.
         let r = (ae "add" "gs" "git status")
         want ($r.code != 0) $"existing name exited ($r.code)"
         has $r.err "exists" "refusal message"
@@ -543,7 +522,6 @@ let checks = [
         has ($mine | get 0) "git status -sb" "untouched body"
     }]
     ["add shadow" {||
-        # ls is on PATH: the add warns, then saves.
         let home = ($env.VTMP | path join "add-shadow")
         let r = (ae-in $home "add" "ls" "echo" "shadow")
         want ($r.code == 0) $"shadow add exited ($r.code): ($r.err)"
@@ -561,7 +539,6 @@ let checks = [
         has (open --raw ($home | path join "aliases.nu")) "def --wrapped zz9" "nushell def"
     }]
     ["add bad name" {||
-        # The store line cannot carry a space, a colon, or a leading hash.
         let home = ($env.VTMP | path join "add-badname")
         for bad in ["a b" "a:b" "#x"] {
             let r = (ae-in $home "add" $bad "echo" "x")
@@ -655,7 +632,6 @@ let checks = [
         want ($marks == 1) $"marker written ($marks) times"
     }]
     ["install updates an old hook" {||
-        # An older ae wrote one source line, with no reload test.
         let home = ($env.VTMP | path join "hook-update")
         mkdir $home
         out-in $home "install" "--yes" "--shells" "bash"
@@ -671,22 +647,18 @@ let checks = [
         has (out-in $home "install" "--yes" "--shells" "bash") "kept" "third install"
     }]
     ["fresh store has no blank first line" {||
-        # The first write into a missing store starts at line one.
         let home = ($env.VTMP | path join "fresh-line")
         out-in $home "add" "fl" "echo" "x" | ignore
         let first = (open --raw ($home | path join "aliases.txt") | lines | first)
         want ($first == "fl echo x") $"first line is ($first | to nuon)"
     }]
     ["import keeps a closing brace" {||
-        # `def f [] { if true { ls }}` closes with two braces. One is the body's.
         let f = ($env.VTMP | path join "brace.nu")
         "def bdef [] { if true { ls }}" | save --force $f
         let t = (out "import" $f "--dry")
         has $t "if true { ls }" "body kept its brace"
     }]
     ["same doc on two aliases" {||
-        # Each row keeps its own doc line, so the JSON round trip returns the same
-        # docs.
         let dir = ($env.VTMP | path join "docs")
         mkdir $dir
         let src = ($dir | path join "src.txt")
@@ -703,7 +675,6 @@ let checks = [
         want ($a.out == $b.out) "the second export lost a doc line"
     }]
     ["check reports a problem" {||
-        # A gap in the slots makes `ae check` fail, and it names the alias.
         let dir = ($env.VTMP | path join "check-gap")
         mkdir $dir
         let store = ($dir | path join "aliases.txt")
@@ -714,7 +685,6 @@ let checks = [
         has $r.out "gg" "the alias name"
     }]
     ["find a pattern that is not a regex" {||
-        # `g[` has no regex meaning. It searches as plain text instead.
         let r = (ae "find" "g[")
         want ($r.code == 0) $"exit ($r.code): ($r.err)"
         want (not ($r.err | str contains "invalid_value")) "nushell's regex error leaked"
