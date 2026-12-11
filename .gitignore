@@ -1,3 +1,5 @@
 # rendered nushell defs
 out.nu
 *.new
+# a real store, kept out of the repo
+/aliases.txt

@@ -1,0 +1,19 @@
+## git
+
+# plain git
+g     git
+# status, short
+gs    git status -sb
+# diff one file
+gd    git diff {0}
+# commit with a message
+gc    git commit -m {0-}
+
+## files
+
+# cd somewhere
+c     cd {0}
+# biggest things here, nushell's du
+sz    nu: ^du -sh * | sort -h | tail -20
+# read the tail of a file
+rcap  sh: tail -n 40 {0}
