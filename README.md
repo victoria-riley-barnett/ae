@@ -6,7 +6,8 @@ aliases in one plain-text file for bash, zsh, fish, and nushell.
 curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/install.sh | sh
 ```
 
-## Use
+## Use:
+```
 `ae [pattern]`
 `ae add NAME BODY...`   add alias
 `ae rm NAME`            remove alias
@@ -14,3 +15,4 @@ curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/inst
 `ae build [SHELL...]`   write the build for each shell
 `ae install [-n]`       hook the shells you pick
 `ae info`               version, store, and builds
+```
