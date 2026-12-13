@@ -6,7 +6,7 @@ aliases in one plain-text file for bash, zsh, fish, and nushell.
 curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/install.sh | sh
 ```
 
-## Use:
+## Usage
 ```
 `ae [pattern]`
 `ae add NAME BODY...`   add alias
