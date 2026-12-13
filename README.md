@@ -1,4 +1,5 @@
 # alias engine
+aliases in one plain-text file for bash, zsh, fish, and nushell.
 
 ## Install
 ```sh
@@ -6,5 +7,10 @@ curl -fsSL https://raw.githubusercontent.com/victoria-riley-barnett/ae/main/inst
 ```
 
 ## Use
-- `ae` lists your aliases
-- `ae xyz` search
+`ae [pattern]`
+`ae add NAME BODY...`   add alias
+`ae rm NAME`            remove alias
+`ae edit`               edit aliases in $EDITOR
+`ae build [SHELL...]`   write the build for each shell
+`ae install [-n]`       hook the shells you pick
+`ae info`               version, store, and builds
