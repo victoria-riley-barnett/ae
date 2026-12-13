@@ -1,5 +1,5 @@
 # alias engine
-aliases in one plain-text file for bash, zsh, fish, and nushell.
+cross-shell aliases in one plain-text file for bash, zsh, fish, and nushell. Useful if you can't stay put!
 
 ## Install
 ```sh
